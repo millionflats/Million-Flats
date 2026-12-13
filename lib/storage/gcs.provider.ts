@@ -1,4 +1,5 @@
 import { Storage } from '@google-cloud/storage'
+import { GoogleAuth } from 'google-auth-library'
 import { getGcsStorageConfig, type GcsStorageConfig } from './storage.config'
 import { isStorageNotFound, StorageError } from './storage.errors'
 import type { SignedUrlResult, StorageMetadata, StorageProvider, StorageUploadOptions, StorageObject } from './storage.types'
@@ -21,10 +22,14 @@ export class GcsStorageProvider implements StorageProvider {
 
   constructor(config = getGcsStorageConfig()) {
     this.config = config
+    const authClient = new GoogleAuth({
+      projectId: config.projectId,
+      ...(config.credentialFile ? { keyFile: config.credentialFile } : {}),
+      ...(config.credentialsJson ? { credentials: config.credentialsJson } : {}),
+    })
     this.storage = new Storage({
       projectId: config.projectId,
-      ...(config.keyFilename ? { keyFilename: config.keyFilename } : {}),
-      ...(config.credentialsJson ? { credentials: config.credentialsJson as any } : {}),
+      authClient,
     })
   }
 

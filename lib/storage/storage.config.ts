@@ -1,10 +1,11 @@
 import fs from 'node:fs'
+import type { GoogleAuthOptions } from 'google-auth-library'
 
 export type GcsStorageConfig = {
   projectId: string
   bucket: string
-  credentialsJson?: Record<string, unknown>
-  keyFilename?: string
+  credentialsJson?: NonNullable<GoogleAuthOptions['credentials']>
+  credentialFile?: string
 }
 
 function readRequired(name: string): string {
@@ -20,20 +21,25 @@ export function getGcsStorageConfig(): GcsStorageConfig {
   const googleCredentials = String(process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
   if (googleCredentials) {
     if (!fs.existsSync(googleCredentials)) throw new Error('GOOGLE_APPLICATION_CREDENTIALS points to a missing file')
-    return { projectId, bucket, keyFilename: googleCredentials }
+    return { projectId, bucket, credentialFile: googleCredentials }
   }
 
   const keyPath = String(process.env.GCP_SERVICE_ACCOUNT_KEY_PATH || '').trim()
   if (keyPath) {
     if (!fs.existsSync(keyPath)) throw new Error('GCP_SERVICE_ACCOUNT_KEY_PATH points to a missing file')
-    return { projectId, bucket, keyFilename: keyPath }
+    return { projectId, bucket, credentialFile: keyPath }
   }
 
   const inlineJson = String(process.env.GCP_SERVICE_ACCOUNT_JSON || '').trim()
   if (inlineJson) {
     try {
-      const credentials = JSON.parse(inlineJson) as Record<string, unknown>
-      const credentialProjectId = String(credentials.project_id || '').trim()
+      const credentials = JSON.parse(inlineJson) as GoogleAuthOptions['credentials']
+      if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
+        throw new Error('credential JSON must be an object')
+      }
+      const credentialProjectId = 'project_id' in credentials
+        ? String(credentials.project_id || '').trim()
+        : ''
       if (credentialProjectId && credentialProjectId !== projectId) {
         throw new Error('GCP service account project_id does not match GCP_PROJECT_ID')
       }
