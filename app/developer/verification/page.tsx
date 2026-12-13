@@ -29,27 +29,41 @@ export default function DeveloperVerificationPage() {
     setUpload(docType, { uploading: true, done: false, error: undefined })
     try {
       const uploadClient = await import('@/lib/upload-client')
-      const presign = await uploadClient.requestPresign('/api/developer/documents/presign', {
-        documentType: docType,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
+      const uploadId = crypto.randomUUID()
+      const result = await uploadClient.runSignedUpload({
+        file,
+        uploadId,
+        policy: {
+          allowedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+          allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+          maxSizeBytes: 10 * 1024 * 1024,
+        },
+        presign: {
+          endpoint: '/api/developer/documents/presign',
+          body: {
+            uploadId,
+            documentType: docType,
+            fileName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+          },
+        },
+        finalize: async ({ key, objectUrl, presignData }) => {
+          await uploadClient.saveDocumentRecord('/api/developer/documents', {
+            uploadId,
+            documentType: docType,
+            fileUrl: objectUrl,
+            s3Key: key,
+            proof: presignData.proof,
+            expiresAt: presignData.expiresAt,
+            fileName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+          })
+        },
       })
 
-      if (!presign || !presign.uploadUrl) throw new Error('Presign response missing uploadUrl')
-
-      await uploadClient.uploadToSignedUrl(presign.uploadUrl, file)
-
-      await uploadClient.saveDocumentRecord('/api/developer/documents', {
-        documentType: docType,
-        fileUrl: presign.objectUrl || presign.key,
-        s3Key: presign.key,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-      })
-
-      setUpload(docType, { uploading: false, done: true, url: presign.objectUrl || presign.key })
+      setUpload(docType, { uploading: false, done: true, url: result.objectUrl || result.key })
     } catch (e: any) {
       setUpload(docType, { uploading: false, done: false, error: e.message || 'Upload failed' })
     }

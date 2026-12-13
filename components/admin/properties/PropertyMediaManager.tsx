@@ -5,6 +5,7 @@ import GlobalDropdown from '@/components/ui/GlobalDropdown'
 import { MediaCard } from '@/components/media/MediaCard'
 import { PROPERTY_MEDIA_CATEGORIES, PROPERTY_MEDIA_CATEGORY_OPTIONS, type PropertyMediaCategory } from '@/lib/propertyMedia'
 import { useAdminAction } from '@/components/admin/AdminActionProvider'
+import { uploadToSignedUrl } from '@/lib/upload-client'
 
 type Media = { id: string; category: PropertyMediaCategory; url: string; altText?: string | null; position: number; floorPlanTitle?: string | null; floorPlanBedroomCount?: number | null }
 
@@ -37,8 +38,7 @@ export function PropertyMediaManager({ propertyId }: { propertyId: string }) {
         const presign = await fetch(`/api/admin/properties/${propertyId}/media`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: file.name, fileSizeBytes: file.size, contentType: file.type, category: uploadCategory, ...floorPlanData }) })
         const signed = await presign.json()
         if (!presign.ok) throw new Error(signed.message || 'Unable to prepare upload')
-        const put = await fetch(signed.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file })
-        if (!put.ok) throw new Error(`Upload failed for ${file.name}`)
+        await uploadToSignedUrl(signed.uploadUrl, file)
         const finalize = await fetch(`/api/admin/properties/${propertyId}/media`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: file.name, fileSizeBytes: file.size, contentType: file.type, category: uploadCategory, s3Key: signed.s3Key, ...floorPlanData }) })
         const saved = await finalize.json()
         if (!finalize.ok) throw new Error(saved.message || 'Unable to save uploaded media')

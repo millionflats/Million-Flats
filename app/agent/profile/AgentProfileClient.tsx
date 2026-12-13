@@ -112,7 +112,9 @@ export default function AgentProfileClient({
       const updatedAt = String(agent?.profileImageUpdatedAt || '').trim()
       if (!url) { setError('Upload succeeded but URL is missing.'); return }
       setImage(url); setImageUpdatedAt(updatedAt || String(Date.now())); setSelectedFile(null); setSuccess('Profile photo updated.')
-    } catch { setError('An error occurred. Please try again.') }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The photo upload failed. Please retry.')
+    }
     finally { setUploading(false) }
   }
 

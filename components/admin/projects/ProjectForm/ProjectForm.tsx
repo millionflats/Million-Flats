@@ -7,6 +7,7 @@ import PdfDropzone, { type FileMeta } from '@/components/upload/PdfDropzone'
 import GlobalDropdown from '@/components/ui/GlobalDropdown'
 import { ProjectMediaManager } from './ProjectMediaManager'
 import { ProjectBrochureManager } from './ProjectBrochureManager'
+import { uploadToSignedUrl } from '@/lib/upload-client'
 import type { ProjectFormMode, ProjectFormData, DevOption, MediaItem, UnitTypeRow, FloorPlanRow, AmenityRow, NearbyPlaceRow, PaymentPlanRow, LocationData, VideoRow, VariantRow } from './ProjectFormSchema'
 import { buildProjectPayload, DEFAULT_FORM_DATA, PROJECT_CITY_OPTIONS, PROJECT_COMMUNITY_OPTIONS, PROJECT_COUNTRY_OPTIONS, PROJECT_FLOOR_PLAN_ALLOWED_EXTENSIONS, PROJECT_FLOOR_PLAN_ALLOWED_TYPES, PROJECT_FLOOR_PLAN_MAX_SIZE, PROJECT_BROCHURE_ALLOWED_TYPE, slugify } from './ProjectFormSchema'
 
@@ -193,12 +194,7 @@ export default function ProjectForm({ mode, projectId: propProjectId }: ProjectF
         const presign = await presignRes.json().catch(() => null)
         if (!presignRes.ok || !presign?.success) throw new Error(presign?.message || `Could not prepare ${file.name} for upload`)
 
-        const uploadRes = await fetch(presign.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type || 'application/octet-stream' },
-          body: file,
-        })
-        if (!uploadRes.ok) throw new Error(`Storage upload failed for ${file.name}`)
+        await uploadToSignedUrl(presign.uploadUrl, file)
 
         const finalizeRes = await fetch(`/api/admin/projects/${projectIdValue}/media/finalize`, {
           method: 'POST',

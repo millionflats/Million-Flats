@@ -51,31 +51,54 @@ export async function POST(req: Request) {
 
     const buf = Buffer.from(await file.arrayBuffer())
 
-    const previous = await (prisma as any).agent
-      .findUnique({ where: { id: auth.agentId }, select: { profileImageKey: true, profileImageUrl: true, profilePhoto: true } })
-      .catch(() => null)
+    let previous
+    try {
+      previous = await (prisma as any).agent.findUnique({
+        where: { id: auth.agentId },
+        select: { profileImageKey: true, profileImageUrl: true, profilePhoto: true },
+      })
+    } catch (error) {
+      console.error('Agent upload photo: failed to load previous image', error)
+      throw error
+    }
 
     const ts = Date.now()
     const key = buildAgentProfileImageKey({ agentId: auth.agentId, ext: allowed.ext, timestamp: ts })
 
-    const uploaded = await uploadToS3Key({
-      buffer: buf,
-      key,
-      contentType: allowed.mime,
-    })
+    let uploaded
+    try {
+      uploaded = await uploadToS3Key({
+        buffer: buf,
+        key,
+        contentType: allowed.mime,
+      })
+    } catch (error) {
+      console.error('Agent upload photo: storage upload failed', error)
+      throw error
+    }
 
     const updatedAt = new Date(ts)
 
-    const updated = await (prisma as any).agent.update({
-      where: { id: auth.agentId },
-      data: {
-        profilePhoto: uploaded.key,
-        profileImageUrl: uploaded.key,
-        profileImageKey: uploaded.key,
-        profileImageUpdatedAt: updatedAt,
-      } as any,
-      select: { id: true, profilePhoto: true, profileImageUrl: true, profileImageKey: true, profileImageUpdatedAt: true },
-    })
+    let updated
+    try {
+      updated = await (prisma as any).agent.update({
+        where: { id: auth.agentId },
+        data: {
+          profilePhoto: uploaded.key,
+          profileImageUrl: uploaded.key,
+          profileImageKey: uploaded.key,
+          profileImageUpdatedAt: updatedAt,
+        } as any,
+        select: { id: true, profilePhoto: true, profileImageUrl: true, profileImageKey: true, profileImageUpdatedAt: true },
+      })
+    } catch (error) {
+      try {
+        await deleteFromS3(uploaded.key)
+      } catch (cleanupError) {
+        console.error('Agent upload photo: failed to delete orphaned new image', cleanupError)
+      }
+      throw error
+    }
 
     // Return CDN URL in the response for immediate UI update
     const responseAgent = {
@@ -94,7 +117,11 @@ export async function POST(req: Request) {
             : null) || null
 
     if (prevKey && prevKey !== uploaded.key) {
-      await deleteFromS3(prevKey).catch(() => null)
+      try {
+        await deleteFromS3(prevKey)
+      } catch (error) {
+        console.error('Agent upload photo: failed to delete previous image', error)
+      }
     }
 
     return NextResponse.json({ success: true, agent: responseAgent }, { status: 200 })

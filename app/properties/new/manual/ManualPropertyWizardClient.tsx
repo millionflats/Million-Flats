@@ -617,8 +617,7 @@ export default function ManualPropertyWizardClient() {
       const presignRes = await fetch(`/api/manual-properties/${encodeURIComponent(propertyId)}/verification-documents/presign`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category: documentCategory, filename: file.name, contentType: file.type, sizeBytes: file.size }) })
       const presign = await safeJson(presignRes) as any
       if (!presignRes.ok || !presign?.uploadUrl) throw new Error(presign?.message || 'Could not prepare document upload')
-      const uploadRes = await fetch(String(presign.uploadUrl), { method: 'PUT', headers: { 'Content-Type': file.type }, body: file })
-      if (!uploadRes.ok) throw new Error('Document upload failed. Please retry.')
+      await (await import('@/lib/upload-client')).uploadToSignedUrl(String(presign.uploadUrl), file)
       const completeRes = await fetch(`/api/manual-properties/${encodeURIComponent(propertyId)}/verification-documents/complete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category: documentCategory, storageKey: presign.key, mimeType: file.type, sizeBytes: file.size }) })
       const complete = await safeJson(completeRes) as any
       if (!completeRes.ok || !complete?.document) throw new Error(complete?.message || 'Could not save document')

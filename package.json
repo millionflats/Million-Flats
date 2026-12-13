@@ -20,7 +20,8 @@
     "prisma:seed": "prisma db seed",
     "blogs:migrate-images:gcs": "node scripts/migrate-blog-images-to-s3.cjs",
     "seed:team": "ts-node --project tsconfig.json scripts/seed-team.ts",
-    "ecosystem:backfill-leads": "node scripts/backfill-ecosystem-leads.cjs"
+    "ecosystem:backfill-leads": "node scripts/backfill-ecosystem-leads.cjs",
+    "storage:cors:apply": "node scripts/configure-gcs-cors.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.984.0",

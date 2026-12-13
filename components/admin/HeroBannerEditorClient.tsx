@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { uploadToSignedUrl } from '@/lib/upload-client'
 import { ArrowLeft, ImagePlus, Plus, Trash2, Upload } from 'lucide-react'
 import GlobalDropdown from '@/components/ui/GlobalDropdown'
 import { inventoryCityOptionValue, type HeroBannerCityOption } from '@/lib/heroBannerCityOptions'
@@ -68,18 +69,6 @@ function inspectImage(file: File): Promise<LocalImage> {
     image.onload = () => resolve({ file, url, width: image.naturalWidth, height: image.naturalHeight })
     image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('The selected file is not a readable image.')) }
     image.src = url
-  })
-}
-
-function uploadWithProgress(url: string, file: File, onProgress: (value: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest()
-    request.open('PUT', url)
-    request.setRequestHeader('Content-Type', file.type)
-    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)) }
-    request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`Image upload failed (${request.status}).`))
-    request.onerror = () => reject(new Error('Network error during image upload.'))
-    request.send(file)
   })
 }
 
@@ -260,7 +249,7 @@ export default function HeroBannerEditorClient({ bannerId }: { bannerId?: string
         })
         const presign = await presignResponse.json()
         if (!presignResponse.ok || !presign.success) throw new Error(presign.message || `Could not prepare ${slot} upload.`)
-        await uploadWithProgress(presign.uploadUrl, selectedFile.file, (value) => setProgress((previous) => ({ ...previous, [slot]: value })))
+        await uploadToSignedUrl(presign.uploadUrl, selectedFile.file, (value) => setProgress((previous) => ({ ...previous, [slot]: value })))
         const finalizeResponse = await fetch('/api/admin/hero-banners/finalize', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ bannerId: banner.id, slot, s3Key: presign.s3Key, contentType: selectedFile.file.type, fileSizeBytes: selectedFile.file.size, altText: slot === 'desktop' ? draft.desktopImageAlt : draft.mobileImageAlt }),

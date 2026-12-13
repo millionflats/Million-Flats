@@ -132,24 +132,39 @@ export default function AgentVerificationCenter({
     setActionError(null)
     setUploading(docType)
     try {
-      const presign = await (await import('@/lib/upload-client')).requestPresign('/api/agent/documents/presign', {
-        documentType: docType,
-        filename: file.name,
-        contentType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-      })
-
-      if (!presign || !presign.uploadUrl) throw new Error('Presign response missing uploadUrl')
-
-      await (await import('@/lib/upload-client')).uploadToSignedUrl(presign.uploadUrl, file)
-
-      await (await import('@/lib/upload-client')).saveDocumentRecord('/api/agent/documents', {
-        documentType: docType,
-        fileUrl: presign.objectUrl || presign.objectUrl,
-        s3Key: presign.key,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
+      const uploadClient = await import('@/lib/upload-client')
+      const uploadId = crypto.randomUUID()
+      await uploadClient.runSignedUpload({
+        file,
+        uploadId,
+        policy: {
+          allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+          allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+          maxSizeBytes: 15 * 1024 * 1024,
+        },
+        presign: {
+          endpoint: '/api/agent/documents/presign',
+          body: {
+            uploadId,
+            documentType: docType,
+            filename: file.name,
+            contentType: file.type,
+            sizeBytes: file.size,
+          },
+        },
+        finalize: async ({ key, objectUrl, presignData }) => {
+          await uploadClient.saveDocumentRecord('/api/agent/documents', {
+            uploadId,
+            documentType: docType,
+            fileUrl: objectUrl,
+            s3Key: key,
+            proof: presignData.proof,
+            expiresAt: presignData.expiresAt,
+            fileName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+          })
+        },
       })
 
       await fetchDocuments()

@@ -4,6 +4,7 @@ import { requireAgentProfileSession } from '@/lib/agentAuth'
 import { buildAgentDocumentKey, createSignedPutUrlForKey } from '@/lib/s3'
 import { buildAssetUrl } from '@/lib/assetUrl'
 import { buildApiErrorEnvelope, buildApiSuccessEnvelope } from '@/lib/api-response'
+import { signUploadProof } from '@/lib/upload-proof'
 
 export const runtime = 'nodejs'
 
@@ -16,19 +17,12 @@ const VALID_DOC_TYPES = [
 ] as const
 
 const BodySchema = z.object({
+  uploadId: z.string().uuid(),
   documentType: z.enum(VALID_DOC_TYPES),
   filename: z.string().trim().min(1).max(160),
   contentType: z.string().trim().min(1).max(100),
   sizeBytes: z.number().int().min(1).max(15 * 1024 * 1024), // max 15MB
 })
-
-function safeFilename(name: string) {
-  return name
-    .trim()
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/(^-|-$)/g, '')
-    .slice(0, 120)
-}
 
 function isAllowedDocType(mime: string) {
   const allowed = [
@@ -67,7 +61,7 @@ export async function POST(req: Request) {
       return NextResponse.json(buildApiErrorEnvelope('Invalid request data', 'INVALID_REQUEST'), { status: 400 })
     }
 
-    const { documentType, filename, contentType, sizeBytes } = parsed.data
+    const { uploadId, documentType, filename, contentType, sizeBytes } = parsed.data
 
     // Validate file type
     if (!isAllowedDocType(contentType)) {
@@ -79,7 +73,6 @@ export async function POST(req: Request) {
       return NextResponse.json(buildApiErrorEnvelope('File size must be under 15MB.', 'FILE_TOO_LARGE'), { status: 400 })
     }
 
-    const safeName = safeFilename(filename) || 'document'
     const ext = getExtensionFromFilename(filename)
 
     // Build S3 key for private agent document storage
@@ -97,11 +90,24 @@ export async function POST(req: Request) {
       expiresInSeconds: 600, // 10 minutes
     })
 
+    const expiresAt = new Date(Date.now() + signed.expiresIn * 1000).toISOString()
+    const proof = signUploadProof({
+      uploadId,
+      identityId: auth.agentId,
+      key,
+      mimeType: contentType,
+      sizeBytes,
+      expiresAt,
+    })
+
     // Return the key for DB storage and CDN URL for display
     return NextResponse.json(buildApiSuccessEnvelope({
       uploadUrl: signed.uploadUrl,
       objectUrl: buildAssetUrl(key) || key,
       key,
+      uploadId,
+      proof,
+      expiresAt,
       bucket: signed.bucket,
       region: signed.region,
       expiresIn: signed.expiresIn,

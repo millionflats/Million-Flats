@@ -4,6 +4,7 @@ import Script from 'next/script'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, CheckCircle2, CircleAlert, Film, LoaderCircle, UploadCloud } from 'lucide-react'
 import type { RazorpayCheckoutInstance } from '@/lib/razorpayCheckoutTypes'
+import { uploadToSignedUrl } from '@/lib/upload-client'
 
 type Reel = {
   id: string
@@ -115,15 +116,7 @@ export default function AdvertiserDashboard() {
       }),
     })
     const presign = await readJson<{ reelId: string; uploadUrl: string }>(presignResponse)
-    const uploadResponse = await fetch(presign.uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': selectedFile.type,
-        'Cache-Control': 'private, no-store',
-      },
-      body: selectedFile,
-    })
-    if (!uploadResponse.ok) throw new Error('The video could not be uploaded. Please try again.')
+    await uploadToSignedUrl(presign.uploadUrl, selectedFile)
 
     const finalizeResponse = await fetch(`/api/video-reels/${presign.reelId}/finalize`, { method: 'POST' })
     await readJson<{ success: boolean; durationMs: number }>(finalizeResponse)

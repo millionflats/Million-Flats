@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAdminAction } from '@/components/admin/AdminActionProvider'
+import { uploadToSignedUrl } from '@/lib/upload-client'
 
 type Banner = {
   id: string
@@ -56,19 +57,6 @@ function inspectFile(file: File): Promise<UploadFile> {
     image.onload = () => resolve({ file, url, width: image.naturalWidth, height: image.naturalHeight })
     image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This file is not a readable image.')) }
     image.src = url
-  })
-}
-
-function putWithProgress(url: string, file: File, onProgress: (value: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest()
-    request.open('PUT', url)
-    request.setRequestHeader('Content-Type', file.type)
-    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)) }
-    request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`Upload failed with status ${request.status}`))
-    request.onerror = () => reject(new Error('Network error during upload.'))
-    request.onabort = () => reject(new Error('Upload cancelled.'))
-    request.send(file)
   })
 }
 
@@ -158,7 +146,7 @@ export default function EcosystemBannersClient() {
       const presignResponse = await fetch('/api/admin/ecosystem-banners/presign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categoryId: selected.id, fileName: upload.file.name, fileSizeBytes: upload.file.size, contentType: upload.file.type, width: upload.width, height: upload.height }) })
       const presign = await presignResponse.json()
       if (!presignResponse.ok || !presign.success) throw new Error(presign.message || 'Could not prepare upload')
-      await putWithProgress(presign.uploadUrl, upload.file, setProgress)
+      await uploadToSignedUrl(presign.uploadUrl, upload.file, setProgress)
       const finalizeResponse = await fetch('/api/admin/ecosystem-banners/finalize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categoryId: selected.id, s3Key: presign.s3Key, fileName: upload.file.name, fileSizeBytes: upload.file.size, contentType: upload.file.type, altText, expectedVersion: selected.banner?.version ?? null }) })
       const finalized = await finalizeResponse.json()
       if (!finalizeResponse.ok || !finalized.success) throw new Error(finalized.message || 'Banner upload failed. Your existing banner has not been changed.')

@@ -1,0 +1,17 @@
+[
+  {
+    "origin": [
+      "https://millionflats.com",
+      "https://www.millionflats.com"
+    ],
+    "method": [
+      "PUT",
+      "OPTIONS"
+    ],
+    "responseHeader": [
+      "Content-Type",
+      "ETag"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

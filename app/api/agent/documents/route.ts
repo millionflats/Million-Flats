@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { requireAgentProfileSession } from '@/lib/agentAuth'
 import { buildApiErrorEnvelope, buildApiSuccessEnvelope } from '@/lib/api-response'
-import { s3ObjectExists, s3DeleteObject } from '@/lib/s3'
+import { extractS3KeyFromUrl, getS3ObjectMetadata, s3DeleteObject } from '@/lib/s3'
+import { verifyUploadProof } from '@/lib/upload-proof'
 
 /**
  * GET  /api/agent/documents — list all documents for the authenticated agent
@@ -20,6 +22,18 @@ const VALID_DOC_TYPES = [
 ] as const
 
 const REQUIRED_DOC_TYPES = ['GOVERNMENT_ID']
+
+const SaveDocumentSchema = z.object({
+  uploadId: z.string().uuid(),
+  documentType: z.enum(VALID_DOC_TYPES),
+  fileUrl: z.string().trim().min(1),
+  s3Key: z.string().trim().min(1),
+  proof: z.string().trim().min(1),
+  expiresAt: z.string().datetime(),
+  fileName: z.string().trim().max(160).optional(),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  sizeBytes: z.number().int().min(1).max(15 * 1024 * 1024),
+})
 
 export async function GET() {
   const auth = await requireAgentProfileSession()
@@ -109,17 +123,23 @@ export async function POST(req: Request) {
     return NextResponse.json(buildApiErrorEnvelope(auth.message, 'UNAUTHORIZED'), { status: auth.status })
   }
 
-  const body = await req.json()
-  const { documentType, fileUrl, s3Key, fileName, mimeType, sizeBytes } = body
-
-  if (!documentType || !VALID_DOC_TYPES.includes(documentType)) {
-    return NextResponse.json(buildApiErrorEnvelope(`Invalid documentType. Must be one of: ${VALID_DOC_TYPES.join(', ')}`, 'INVALID_DOCUMENT_TYPE'), { status: 400 })
+  const body = await req.json().catch(() => null)
+  const parsed = SaveDocumentSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(buildApiErrorEnvelope('Invalid upload data', 'INVALID_REQUEST'), { status: 400 })
   }
 
-  if (!fileUrl || typeof fileUrl !== 'string') {
-    return NextResponse.json(buildApiErrorEnvelope('fileUrl is required', 'MISSING_FILE_URL'), { status: 400 })
-  }
-
+  const {
+    uploadId,
+    documentType,
+    fileUrl,
+    s3Key,
+    proof,
+    expiresAt,
+    fileName,
+    mimeType,
+    sizeBytes,
+  } = parsed.data
   const agentId = auth.agentId
 
   // Track if we need to clean up GCS object on failure
@@ -127,27 +147,38 @@ export async function POST(req: Request) {
   let gcsKeyToCleanup: string | null = s3Key || null
 
   try {
-    if (!s3Key) {
-      return NextResponse.json(buildApiErrorEnvelope('s3Key is required for storage verification', 'MISSING_S3_KEY'), { status: 400 })
+    const expectedPrefix = `private/agents/${agentId}/documents/${documentType}/`
+    if (!s3Key.startsWith(expectedPrefix)) {
+      return NextResponse.json(buildApiErrorEnvelope('Invalid document storage key', 'INVALID_STORAGE_KEY'), { status: 400 })
     }
 
-    const objectExists = await s3ObjectExists({ key: s3Key })
-    if (!objectExists) {
-      return NextResponse.json(buildApiErrorEnvelope('Uploaded object not found in storage', 'STORAGE_OBJECT_NOT_FOUND'), { status: 500 })
+    const fileUrlKey = extractS3KeyFromUrl(fileUrl)
+    if (fileUrlKey !== s3Key) {
+      return NextResponse.json(buildApiErrorEnvelope('Document URL does not match the uploaded key', 'INVALID_FILE_URL'), { status: 400 })
     }
 
-    // Verify MIME type matches allowed types (re-verify even though presign validated)
-    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
-    if (mimeType && !allowedMimeTypes.includes(mimeType)) {
-      // Attempt cleanup
+    const proofValid = verifyUploadProof(proof, {
+      uploadId,
+      identityId: agentId,
+      key: s3Key,
+      mimeType,
+      sizeBytes,
+      expiresAt,
+    })
+    if (!proofValid) {
+      return NextResponse.json(buildApiErrorEnvelope('Invalid upload proof', 'INVALID_UPLOAD_PROOF'), { status: 400 })
+    }
+
+    let metadata
+    try {
+      metadata = await getS3ObjectMetadata({ key: s3Key })
+    } catch {
+      return NextResponse.json(buildApiErrorEnvelope('Unable to verify uploaded object', 'STORAGE_METADATA_UNAVAILABLE'), { status: 503 })
+    }
+
+    if (metadata.contentType !== mimeType || metadata.sizeBytes !== sizeBytes) {
       await cleanupGcsObject(s3Key)
-      return NextResponse.json(buildApiErrorEnvelope('Invalid file type', 'INVALID_MIME_TYPE'), { status: 400 })
-    }
-
-    // Verify size limit (re-verify)
-    if (sizeBytes && sizeBytes > 15 * 1024 * 1024) {
-      await cleanupGcsObject(s3Key)
-      return NextResponse.json(buildApiErrorEnvelope('File size exceeds 15MB limit', 'FILE_TOO_LARGE'), { status: 400 })
+      return NextResponse.json(buildApiErrorEnvelope('Uploaded object metadata does not match the request', 'STORAGE_METADATA_MISMATCH'), { status: 400 })
     }
 
     const existing = await (prisma as any).agentDocument.findFirst({
