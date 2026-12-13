@@ -83,7 +83,7 @@ function iso2(countryCode: CityMarketCode): CityMarketIso2 {
   return countryCode === 'INDIA' ? 'IN' : 'AE'
 }
 
-function exactTextConditions(field: 'city' | 'community', values: string[]) {
+function exactTextConditions(field: 'city' | 'community' | 'locality', values: string[]) {
   return values.map((value) => ({ [field]: { equals: value, mode: 'insensitive' as const } }))
 }
 
@@ -94,18 +94,20 @@ export function buildManualPropertyCityFilter(scope: CitySearchScope) {
     const communityValues = variants(scope.communities)
     // Use cityValues if available, otherwise fall back to variants of the original input
     const baseValues = scope.cityValues.length > 0 ? scope.cityValues : variants([scope.input])
-    const values = scope.status === 'resolved'
-      ? [...baseValues, ...communityValues]
-      : baseValues
+    const values = baseValues
     if (values.length === 0) return null
-    return {
-      countryCode: scope.countryCode!,
+    // If countryCode is not available, don't apply country filter - just use text search
+    const filter: any = {
       OR: [
         ...exactTextConditions('city', values),
         ...exactTextConditions('community', communityValues),
         ...exactTextConditions('locality', values),
       ],
     }
+    if (scope.countryCode) {
+      filter.countryCode = scope.countryCode
+    }
+    return filter
   }
   const communityValues = variants(scope.communities)
   const values = scope.status === 'resolved'
@@ -127,17 +129,19 @@ export function buildProjectCityFilter(scope: CitySearchScope) {
     const communityValues = variants(scope.communities)
     // Use cityValues if available, otherwise fall back to variants of the original input
     const baseValues = scope.cityValues.length > 0 ? scope.cityValues : variants([scope.input])
-    const values = scope.status === 'resolved'
-      ? [...baseValues, ...communityValues]
-      : baseValues
+    const values = baseValues
     if (values.length === 0) return null
-    return {
-      countryIso2: scope.countryIso2!,
+    // If countryIso2 is not available, don't apply country filter - just use text search
+    const filter: any = {
       OR: [
         ...exactTextConditions('city', values),
         ...exactTextConditions('community', communityValues),
       ],
     }
+    if (scope.countryIso2) {
+      filter.countryIso2 = scope.countryIso2
+    }
+    return filter
   }
   const communityValues = variants(scope.communities)
   const values = scope.status === 'resolved'
@@ -254,15 +258,25 @@ export async function resolveCitySearchScope(
       cityValues: legacyValues,
     }
   }
+  // If an invalid country was explicitly provided (provided but no valid code), return unknown
+  if (country.provided && !country.code) return { ...EMPTY_SCOPE(input), status: 'unknown' }
+  // Keep the explicit market when a city has no matching published listings.
+  if (markets.size === 0) {
+    return {
+      ...EMPTY_SCOPE(input),
+      status: 'unknown',
+      countryCode: country.code,
+      countryIso2: country.code ? iso2(country.code) : null,
+    }
+  }
   const legacyCountry = country.code || Array.from(markets)[0]
-  if (!legacyCountry || markets.size === 0) return { ...EMPTY_SCOPE(input), status: 'unknown' }
 
   return {
     status: 'legacy',
     input,
     name: null,
-    countryCode: legacyCountry,
-    countryIso2: iso2(legacyCountry),
+    countryCode: legacyCountry!,
+    countryIso2: iso2(legacyCountry!),
     cityValues: legacyValues,
     communities: [],
     cityId: null,
