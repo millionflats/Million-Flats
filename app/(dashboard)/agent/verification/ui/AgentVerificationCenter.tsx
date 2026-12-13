@@ -131,8 +131,8 @@ export default function AgentVerificationCenter({
     if (!file) return
     setActionError(null)
     setUploading(docType)
+    const uploadClient = await import('@/lib/upload-client')
     try {
-      const uploadClient = await import('@/lib/upload-client')
       const uploadId = crypto.randomUUID()
       await uploadClient.runSignedUpload({
         file,
@@ -169,6 +169,31 @@ export default function AgentVerificationCenter({
 
       await fetchDocuments()
     } catch (err) {
+      const isBrowserUploadFailure =
+        err instanceof uploadClient.UploadClientError
+        && (err.code === 'CORS_OR_CONFIGURATION' || err.code === 'NETWORK')
+
+      if (isBrowserUploadFailure) {
+        try {
+          const form = new FormData()
+          form.append('documentType', docType)
+          form.append('file', file)
+          const response = await fetch('/api/agent/documents/upload', {
+            method: 'POST',
+            body: form,
+          })
+          const json = await response.json().catch(() => null)
+          if (!response.ok || !json?.success) {
+            throw new Error(json?.error?.message || json?.message || 'Server upload failed. Please retry.')
+          }
+          await fetchDocuments()
+          return
+        } catch (fallbackError) {
+          setActionError(fallbackError instanceof Error ? fallbackError.message : 'Upload failed. Please try again.')
+          return
+        }
+      }
+
       setActionError(err instanceof Error ? err.message : 'Upload failed. Please try again.')
     } finally {
       setUploading(null)
