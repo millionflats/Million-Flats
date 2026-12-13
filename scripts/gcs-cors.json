@@ -5,8 +5,7 @@
       "https://www.millionflats.com"
     ],
     "method": [
-      "PUT",
-      "OPTIONS"
+      "PUT"
     ],
     "responseHeader": [
       "Content-Type",

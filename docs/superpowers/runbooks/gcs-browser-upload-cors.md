@@ -14,7 +14,7 @@ update this runbook, the CORS JSON, and the browser helper together.
 
 ## Prerequisites
 
-- A GCP identity with permission to update bucket CORS.
+- A GCP identity with `storage.buckets.get` and `storage.buckets.update` permissions.
 - The production bucket name, normally `millionflats-media`.
 - A verified staging origin before staging CORS is added.
 - A browser session on the actual production origin.
@@ -32,6 +32,11 @@ gcloud storage buckets update gs://millionflats-media --cors-file=scripts/gcs-co
 If the bucket name is different, replace `millionflats-media` with the exact production
 bucket. Do not use a bucket name from an unverified environment variable.
 
+If `gcloud` is unavailable, an authorized operator can apply the same policy in Google
+Cloud Console: Cloud Storage > Buckets > `millionflats-media` > Configuration >
+Cross-origin resource sharing > Edit CORS configuration. Do not grant the application
+runtime identity bucket-update permissions just to perform this one-time configuration.
+
 ## Verify the applied configuration
 
 ```powershell
@@ -41,7 +46,7 @@ gcloud storage buckets describe gs://millionflats-media --format="json(cors)"
 The output must contain exactly:
 
 - origins: `https://millionflats.com`, `https://www.millionflats.com`
-- methods: `PUT`, `OPTIONS`
+- methods: `PUT`
 - response headers: `Content-Type`, `ETag`
 - no wildcard origin
 
@@ -59,7 +64,8 @@ curl.exe -sS -D - -o NUL -X OPTIONS "https://storage.googleapis.com/millionflats
 
 Repeat with `https://www.millionflats.com`. Both responses must include the matching
 `Access-Control-Allow-Origin` header and allow the `PUT` method and `Content-Type`
-request header. A `200` response without those CORS headers is a failed preflight.
+request header. `OPTIONS` is the browser's preflight request and should not be listed as
+an allowed bucket method. A `200` response without the CORS headers is a failed preflight.
 
 From a browser console on `https://millionflats.com`:
 
