@@ -29,9 +29,17 @@ export function manualPropertyPublicWhere(
 ): Prisma.ManualPropertyWhereInput {
   return {
     status: MANUAL_PROPERTY_PUBLIC_STATUS,
-    ...manualPropertyPublicSourceWhere(),
+    archivedAt: null,
     ...(intent ? { intent } : {}),
-    agent: manualPropertyPublicAgentWhere(),
+    OR: [
+      {
+        sourceType: 'MANUAL',
+        agent: manualPropertyPublicAgentWhere(),
+      },
+      {
+        sourceType: 'REELLY',
+      },
+    ],
   }
 }
 
