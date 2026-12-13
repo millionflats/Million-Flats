@@ -71,34 +71,38 @@ function isMockMode(): boolean {
 }
 
 const lastValid = {
-  monthlyVisitors: 0,
+  totalVisitors: 0,
   realtimeUsers: 0,
   countries: 0,
   cities: 0,
 }
 
-export async function getMonthlyUsers(): Promise<number> {
+export async function getAllTimeUsers(): Promise<number> {
   if (isMockMode()) return 0
 
   try {
     const client = getClient()!
     const [response] = await client.runReport({
       property: `properties/${propertyId}`,
-      dateRanges: [{ startDate: '30daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '2020-01-01', endDate: 'today' }],
       metrics: [{ name: 'activeUsers' }],
     })
 
     const value = response.rows?.[0]?.metricValues?.[0]?.value
     const parsed = value ? parseInt(value, 10) : 0
     if (parsed > 0) {
-      lastValid.monthlyVisitors = parsed
+      lastValid.totalVisitors = parsed
       return parsed
     }
-    return lastValid.monthlyVisitors
+    return lastValid.totalVisitors
   } catch (err) {
-    console.error('[GAService] getMonthlyUsers failed:', err)
-    return lastValid.monthlyVisitors
+    console.error('[GAService] getAllTimeUsers failed:', err)
+    return lastValid.totalVisitors
   }
+}
+
+export async function getMonthlyUsers(): Promise<number> {
+  return getAllTimeUsers()
 }
 
 export async function getRealtimeUsers(): Promise<number> {
@@ -197,12 +201,18 @@ export async function getPageViews(pagePath: string): Promise<number> {
 }
 
 export async function getAllGAMetrics(): Promise<GAMetrics> {
-  const [monthlyVisitors, realtimeUsers, countries, cities] = await Promise.all([
-    getMonthlyUsers(),
+  const [totalVisitors, realtimeUsers, countries, cities] = await Promise.all([
+    getAllTimeUsers(),
     getRealtimeUsers(),
     getUsersByCountry(),
     getUsersByCity(),
   ])
 
-  return { monthlyVisitors, realtimeUsers, countries, cities }
+  return {
+    totalVisitors,
+    monthlyVisitors: totalVisitors,
+    realtimeUsers,
+    countries,
+    cities,
+  }
 }

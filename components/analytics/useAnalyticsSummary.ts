@@ -7,6 +7,7 @@ import { useEffect, useState, useRef } from 'react'
  * Re-fetches on mount and optionally on an interval.
  */
 export interface AnalyticsSummaryData {
+  totalVisitors: number
   monthlyVisitors: number
   realtimeUsers: number
   countries: number
@@ -23,6 +24,7 @@ export interface AnalyticsSummaryData {
 }
 
 const EMPTY_SUMMARY: AnalyticsSummaryData = {
+  totalVisitors: 0,
   monthlyVisitors: 0,
   realtimeUsers: 0,
   countries: 0,

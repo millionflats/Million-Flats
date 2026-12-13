@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRef, useState } from 'react'
 import { ArrowLeft, CircleAlert, Film, LoaderCircle, UploadCloud } from 'lucide-react'
-import { uploadToSignedUrl } from '@/lib/upload-client'
+import { UploadClientError, uploadToSignedUrl } from '@/lib/upload-client'
 
 type VideoMimeType = 'video/mp4' | 'video/webm'
 type UploadStage = 'idle' | 'preparing' | 'uploading' | 'finalizing'
@@ -15,7 +15,7 @@ type UploadResponse = {
 }
 
 class UploadRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly reelId?: string) {
     super(message)
     this.name = 'UploadRequestError'
   }
@@ -36,9 +36,13 @@ function formatBytes(bytes: number) {
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {
-  const payload = await response.json().catch(() => null) as ({ error?: string } & T) | null
+  const payload = await response.json().catch(() => null) as ({ error?: string; reelId?: string } & T) | null
   if (!response.ok) {
-    throw new UploadRequestError(payload?.error || 'The request could not be completed.', response.status)
+    throw new UploadRequestError(
+      payload?.error || 'The request could not be completed.',
+      response.status,
+      typeof payload?.reelId === 'string' ? payload.reelId : undefined,
+    )
   }
   if (!payload || typeof payload !== 'object') {
     throw new Error('The server returned an invalid response.')
@@ -82,22 +86,61 @@ export default function AdminVideoReelUploadClient({ maxUploadSizeBytes }: { max
     uploadIdRef.current = uploadId
 
     setStage('preparing')
-    const presignResponse = await fetch('/api/admin/video-reels/uploads/presign', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        uploadId,
-        title: title.trim(),
-        caption: caption.trim() || undefined,
-        contentType,
-        sizeBytes: file.size,
-      }),
-    })
-    const presign = await parseResponse<UploadResponse>(presignResponse)
+    const uploadViaServer = async () => {
+      const form = new FormData()
+      form.append('uploadId', uploadId)
+      form.append('title', title.trim())
+      form.append('caption', caption.trim())
+      form.append('file', file)
+      setStage('uploading')
+      const response = await fetch('/api/admin/video-reels/uploads/server', {
+        method: 'POST',
+        body: form,
+      })
+      const result = await parseResponse<{
+        reelId: string
+        status: 'PENDING_REVIEW'
+        durationMs: number
+      }>(response)
+      setSubmitted(true)
+      setFinalizeReelId(null)
+      return result
+    }
+
+    let presign: UploadResponse
+    try {
+      const presignResponse = await fetch('/api/admin/video-reels/uploads/presign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uploadId,
+          title: title.trim(),
+          caption: caption.trim() || undefined,
+          contentType,
+          sizeBytes: file.size,
+        }),
+      })
+      presign = await parseResponse<UploadResponse>(presignResponse)
+    } catch (error) {
+      if (error instanceof UploadRequestError && error.status === 503) {
+        await uploadViaServer()
+        return
+      }
+      throw error
+    }
 
     setProgress(0)
     setStage('uploading')
-    await uploadToSignedUrl(presign.uploadUrl, file, setProgress)
+    try {
+      await uploadToSignedUrl(presign.uploadUrl, file, setProgress)
+    } catch (error) {
+      if (error instanceof UploadClientError
+        && (error.code === 'CORS_OR_CONFIGURATION' || error.code === 'NETWORK')) {
+        await uploadViaServer()
+        return
+      }
+      throw error
+    }
     setFinalizeReelId(presign.reelId)
     await finalizeUpload(presign.reelId)
   }
@@ -114,6 +157,9 @@ export default function AdminVideoReelUploadClient({ maxUploadSizeBytes }: { max
         await uploadFile()
       }
     } catch (uploadError) {
+      if (uploadError instanceof UploadRequestError && uploadError.reelId) {
+        setFinalizeReelId(uploadError.reelId)
+      }
       if (uploadError instanceof UploadRequestError
         && [400, 403, 404, 409, 410].includes(uploadError.status)) {
         setFinalizeReelId(null)

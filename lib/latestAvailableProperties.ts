@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { MANUAL_PROPERTY_PUBLIC_STATUS } from '@/lib/manualPropertyLifecycle'
+import { manualPropertyPublicWhere } from '@/lib/publicManualProperties'
 
 export const LATEST_AVAILABLE_LIMIT = 12
 
@@ -89,12 +89,7 @@ export async function getLatestAvailableProperties(limit = LATEST_AVAILABLE_LIMI
   const take = Math.min(LATEST_AVAILABLE_LIMIT, Math.max(1, Math.floor(limit)))
   const rows = await prisma.manualProperty.findMany({
     where: {
-      status: MANUAL_PROPERTY_PUBLIC_STATUS,
-      sourceType: 'MANUAL',
-      agent: {
-        approved: true,
-        user: { status: 'ACTIVE' },
-      },
+      ...manualPropertyPublicWhere(),
     },
     select: latestAvailableSelect,
     orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],

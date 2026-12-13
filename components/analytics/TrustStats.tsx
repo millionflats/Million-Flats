@@ -149,7 +149,7 @@ type TrustMetricDefinition = {
 }
 
 const trustMetricDefinitions: readonly TrustMetricDefinition[] = [
-  { id: 'monthly-visitors', valueKey: 'monthlyVisitors', label: 'Monthly Visitors', icon: <IconUsers />, accent: 'amber' },
+  { id: 'total-visitors', valueKey: 'totalVisitors', label: 'Total Visitors', icon: <IconUsers />, accent: 'amber' },
   { id: 'cities-covered', valueKey: 'cities', label: 'Cities Covered', icon: <IconMapPin />, accent: 'blue' },
   { id: 'countries-reached', valueKey: 'countries', label: 'Countries Reached', icon: <IconGlobe />, accent: 'rose' },
   { id: 'buy-properties', valueKey: 'buyProperties', label: 'Buy Listings', icon: <IconCompass />, accent: 'emerald' },

@@ -18,6 +18,7 @@ const KEY_DB       = 'analytics:db'
 
 /* ── Empty summary when analytics data is unavailable ───── */
 const FALLBACK_SUMMARY: AnalyticsSummary = {
+  totalVisitors: 0,
   monthlyVisitors: 0,
   realtimeUsers: 0,
   countries: 0,
@@ -34,7 +35,8 @@ const FALLBACK_SUMMARY: AnalyticsSummary = {
 }
 
 export function buildAnalyticsSummary(input: Partial<AnalyticsSummary> & {
-  monthlyVisitors: number
+  totalVisitors?: number
+  monthlyVisitors?: number
   realtimeUsers: number
   countries: number
   cities: number
@@ -50,9 +52,11 @@ export function buildAnalyticsSummary(input: Partial<AnalyticsSummary> & {
   updatedAt: string
 }): AnalyticsSummary {
   const buyProperties = input.buyProperties ?? input.saleProperties ?? 0
+  const totalVisitors = input.totalVisitors ?? input.monthlyVisitors ?? 0
 
   return {
-    monthlyVisitors: input.monthlyVisitors || 0,
+    totalVisitors,
+    monthlyVisitors: totalVisitors,
     realtimeUsers: input.realtimeUsers || 0,
     countries: input.countries || 0,
     blogs: input.blogs || 0,
@@ -94,7 +98,8 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
             : 0
 
       return {
-        monthlyVisitors: ga.monthlyVisitors,
+        totalVisitors: ga.totalVisitors,
+        monthlyVisitors: ga.totalVisitors,
         realtimeUsers: ga.realtimeUsers,
         countries: ga.countries,
         blogs: db.totalBlogs,

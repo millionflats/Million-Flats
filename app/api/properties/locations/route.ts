@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { isPrismaPoolTimeout } from '@/lib/prismaErrors'
 import { prismaPoolTimeoutResponse } from '@/lib/api/prismaPoolTimeout'
-import { MANUAL_PROPERTY_PUBLIC_STATUS } from '@/lib/manualPropertyLifecycle'
+import { manualPropertyPublicWhere } from '@/lib/publicManualProperties'
 import { getCityOptions, normalizeCanonicalCity, normalizeCountryCode, normalizeText } from '@/lib/propertyCanonical'
 
 export const dynamic = 'force-dynamic'
@@ -66,10 +66,8 @@ export async function GET(req: Request) {
 
     const { country, city } = parsed.data
     const propertyWhere: any = {
-      status: MANUAL_PROPERTY_PUBLIC_STATUS,
-      sourceType: 'MANUAL',
+      ...manualPropertyPublicWhere(),
       countryCode: country,
-      agent: { approved: true, user: { status: 'ACTIVE' } },
     }
     if (city) propertyWhere.city = { equals: city, mode: 'insensitive' }
 

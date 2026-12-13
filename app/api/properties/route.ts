@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { MANUAL_PROPERTY_PUBLIC_STATUS } from '@/lib/manualPropertyLifecycle'
+import { manualPropertyPublicWhere } from '@/lib/publicManualProperties'
 import { buildManualPropertyPath } from '@/lib/manualPropertyRoutes'
 import { buildManualPropertyCityFilter, resolveCitySearchScope } from '@/lib/citySearch'
 import { isPrismaPoolTimeout } from '@/lib/prismaErrors'
@@ -140,14 +140,7 @@ export async function GET(req: Request) {
 
     let canonicalSearchCity = q.city || ''
 
-    const where: any = {
-      status: MANUAL_PROPERTY_PUBLIC_STATUS,
-      sourceType: 'MANUAL',
-      agent: {
-        approved: true,
-        user: { status: 'ACTIVE' },
-      },
-    }
+    const where: any = manualPropertyPublicWhere()
 
     if (q.country) where.countryCode = q.country
     if (q.q) {
@@ -185,10 +178,8 @@ export async function GET(req: Request) {
     if (q.city && q.locality) {
       const validCityLocality = await (prisma as any).manualProperty.findFirst({
         where: {
-          status: MANUAL_PROPERTY_PUBLIC_STATUS,
-          sourceType: 'MANUAL',
+          ...manualPropertyPublicWhere(),
           countryCode: q.country,
-          agent: { approved: true, user: { status: 'ACTIVE' } },
           city: { equals: canonicalSearchCity, mode: 'insensitive' },
           OR: [
             { locality: { equals: q.locality, mode: 'insensitive' } },
@@ -307,7 +298,7 @@ export async function GET(req: Request) {
         squareFeet: typeof p.squareFeet === 'number' ? p.squareFeet : safeNumber(p.squareFeet),
         images,
         featured: Boolean(p.exclusiveDeal),
-        sourceType: 'MANUAL',
+        sourceType: safeString(p.sourceType) || 'MANUAL',
         agent: agentUser
           ? {
               id: safeString(p.agentId),

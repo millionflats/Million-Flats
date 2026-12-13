@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { normalizeCountryCode } from '@/lib/propertyCanonical'
+import { manualPropertyPublicWhere } from '@/lib/publicManualProperties'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,10 +82,8 @@ export async function GET(req: Request) {
 
         const propertyRows = await db.manualProperty.findMany({
             where: {
-                status: 'PUBLISHED',
-                sourceType: 'MANUAL',
+                ...manualPropertyPublicWhere(),
                 ...(countryParam ? { countryCode } : {}),
-                agent: { approved: true, user: { status: 'ACTIVE' } },
                 OR: [
                     { title: { contains: q, mode: 'insensitive' } },
                     { projectName: { contains: q, mode: 'insensitive' } },
@@ -126,10 +125,8 @@ export async function GET(req: Request) {
 
         const propertyLocationRows = await db.manualProperty.findMany({
             where: {
-                status: 'PUBLISHED',
-                sourceType: 'MANUAL',
+                ...manualPropertyPublicWhere(),
                 ...(countryParam ? { countryCode } : {}),
-                agent: { approved: true, user: { status: 'ACTIVE' } },
                 OR: [
                     { city: { contains: q, mode: 'insensitive' } },
                     { locality: { contains: q, mode: 'insensitive' } },

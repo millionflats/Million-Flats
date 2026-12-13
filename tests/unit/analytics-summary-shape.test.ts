@@ -3,7 +3,7 @@ import { buildAnalyticsSummary } from '@/lib/services/analytics/aggregationServi
 describe('analytics summary shape', () => {
   it('includes buy and rent property totals alongside the trust metrics', () => {
     const summary = buildAnalyticsSummary({
-      monthlyVisitors: 12400,
+      totalVisitors: 12400,
       realtimeUsers: 45,
       countries: 22,
       cities: 40,
@@ -17,6 +17,7 @@ describe('analytics summary shape', () => {
     })
 
     expect(summary).toMatchObject({
+      totalVisitors: 12400,
       monthlyVisitors: 12400,
       buyProperties: 1280,
       rentProperties: 690,

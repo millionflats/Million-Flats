@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { notFound, redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
 import { MANUAL_PROPERTY_PUBLIC_STATUS } from '@/lib/manualPropertyLifecycle'
@@ -8,17 +9,27 @@ import {
   type ManualPropertyIntentValue,
 } from '@/lib/manualPropertyRoutes'
 
-export function manualPropertyPublicAgentWhere() {
+export function manualPropertyPublicAgentWhere(): NonNullable<Prisma.ManualPropertyWhereInput['agent']> {
   return {
     approved: true,
     user: { status: 'ACTIVE' },
   }
 }
 
-export function manualPropertyPublicWhere(intent?: ManualPropertyIntentValue) {
+export const MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES = ['MANUAL', 'REELLY'] as const
+
+export function manualPropertyPublicSourceWhere(): Pick<Prisma.ManualPropertyWhereInput, 'sourceType'> {
+  return {
+    sourceType: { in: [...MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES] },
+  }
+}
+
+export function manualPropertyPublicWhere(
+  intent?: ManualPropertyIntentValue,
+): Prisma.ManualPropertyWhereInput {
   return {
     status: MANUAL_PROPERTY_PUBLIC_STATUS,
-    sourceType: 'MANUAL',
+    ...manualPropertyPublicSourceWhere(),
     ...(intent ? { intent } : {}),
     agent: manualPropertyPublicAgentWhere(),
   }

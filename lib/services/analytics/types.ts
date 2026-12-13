@@ -5,6 +5,7 @@
 
 /* ── GA4 Metrics ────────────────────────────────────────── */
 export interface GAMetrics {
+  totalVisitors: number
   monthlyVisitors: number
   realtimeUsers: number
   countries: number
@@ -26,6 +27,7 @@ export interface DBMetrics {
 
 /* ── Combined Summary ───────────────────────────────────── */
 export interface AnalyticsSummary {
+  totalVisitors: number
   monthlyVisitors: number
   realtimeUsers: number
   countries: number

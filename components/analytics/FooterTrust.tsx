@@ -19,7 +19,7 @@ export default function FooterTrust() {
         </svg>
         Trusted by{' '}
         <span className="font-semibold text-gray-700 tabular-nums">
-          {data.monthlyVisitors.toLocaleString('en-US')}+
+          {data.totalVisitors.toLocaleString('en-US')}+
         </span>{' '}
         verified property seekers
       </span>
