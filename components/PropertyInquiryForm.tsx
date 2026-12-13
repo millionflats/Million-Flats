@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react'
 import { useCurrency } from '@/components/CurrencyProvider'
+import type { DisplayCurrency } from '@/lib/currency'
 
 function Field({ label, name, type = 'text', required = false }: { label: string; name: string; type?: string; required?: boolean }) {
   return (
@@ -15,10 +16,14 @@ function Field({ label, name, type = 'text', required = false }: { label: string
 export default function PropertyInquiryForm({
   property,
   whatsappHref,
+  country,
+  displayCurrency,
   onClose,
 }: {
   property: { id: string; title: string; location: string; priceLabel: string; propertyType: string; bedrooms: number }
   whatsappHref?: string
+  country?: 'INDIA' | 'UAE' | null
+  displayCurrency?: DisplayCurrency | null
   onClose?: () => void
 }) {
   const { currency } = useCurrency()
@@ -41,7 +46,8 @@ export default function PropertyInquiryForm({
       preferredContactTime: String(form.get('preferredContactTime') || '') || null,
       purchaseTimeline: String(form.get('purchaseTimeline') || '') || null,
       message: String(form.get('message') || '') || null,
-      displayCurrency: currency,
+      country: country || undefined,
+      displayCurrency: displayCurrency === undefined ? currency : displayCurrency,
       sourceUrl: window.location.href,
       referrer: document.referrer || null,
       website: String(form.get('website') || ''),

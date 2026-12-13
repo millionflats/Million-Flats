@@ -9,6 +9,7 @@ import { authOptions } from '@/lib/auth'
 import { isAdminPanelRole } from '@/lib/roleHomeRoute'
 import MetaDologyVideoSection from '@/components/MetaDologyVideoSection'
 import AssociatedCompanies from '@/components/AssociatedCompanies'
+import LatestAvailable from '@/components/LatestAvailable'
 import HomeVideoReelsSection from '@/components/videoReels/HomeVideoReelsSection'
 import { getBaseUrl } from '@/lib/auth/routes'
 import { buildSocialMetadata } from '@/lib/socialMetadata'
@@ -182,6 +183,7 @@ export default async function Home() {
       </section>
 
       {isHomeSectionEnabled('trust-stats') ? <TrustStats /> : null}
+      <LatestAvailable />
       <AssociatedCompanies />
       {isHomeSectionEnabled('meta-dology-video') ? <MetaDologyVideoSection /> : null}
       {isHomeSectionEnabled('video-reels') && String(process.env.VIDEO_REELS_ENABLED || '').toLowerCase() === 'true'
