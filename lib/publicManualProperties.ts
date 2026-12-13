@@ -9,20 +9,7 @@ import {
   type ManualPropertyIntentValue,
 } from '@/lib/manualPropertyRoutes'
 
-export function manualPropertyPublicAgentWhere(): NonNullable<Prisma.ManualPropertyWhereInput['agent']> {
-  return {
-    approved: true,
-    user: { status: 'ACTIVE' },
-  }
-}
-
 export const MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES = ['MANUAL', 'REELLY'] as const
-
-export function manualPropertyPublicSourceWhere(): Pick<Prisma.ManualPropertyWhereInput, 'sourceType'> {
-  return {
-    sourceType: { in: [...MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES] },
-  }
-}
 
 export function manualPropertyPublicWhere(
   intent?: ManualPropertyIntentValue,
@@ -31,15 +18,7 @@ export function manualPropertyPublicWhere(
     status: MANUAL_PROPERTY_PUBLIC_STATUS,
     archivedAt: null,
     ...(intent ? { intent } : {}),
-    OR: [
-      {
-        sourceType: 'MANUAL',
-        agent: manualPropertyPublicAgentWhere(),
-      },
-      {
-        sourceType: 'REELLY',
-      },
-    ],
+    sourceType: { in: MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES },
   }
 }
 

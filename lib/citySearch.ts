@@ -89,7 +89,24 @@ function exactTextConditions(field: 'city' | 'community', values: string[]) {
 
 export function buildManualPropertyCityFilter(scope: CitySearchScope) {
   if (scope.status === 'none') return null
-  if (scope.status === 'unknown' || scope.status === 'ambiguous') return { id: { in: [] as string[] } }
+  if (scope.status === 'unknown' || scope.status === 'ambiguous') {
+    // Fall back to text search on manualProperty city/community fields using original input
+    const communityValues = variants(scope.communities)
+    // Use cityValues if available, otherwise fall back to variants of the original input
+    const baseValues = scope.cityValues.length > 0 ? scope.cityValues : variants([scope.input])
+    const values = scope.status === 'resolved'
+      ? [...baseValues, ...communityValues]
+      : baseValues
+    if (values.length === 0) return null
+    return {
+      countryCode: scope.countryCode!,
+      OR: [
+        ...exactTextConditions('city', values),
+        ...exactTextConditions('community', communityValues),
+        ...exactTextConditions('locality', values),
+      ],
+    }
+  }
   const communityValues = variants(scope.communities)
   const values = scope.status === 'resolved'
     ? [...scope.cityValues, ...communityValues]
@@ -105,7 +122,23 @@ export function buildManualPropertyCityFilter(scope: CitySearchScope) {
 
 export function buildProjectCityFilter(scope: CitySearchScope) {
   if (scope.status === 'none') return null
-  if (scope.status === 'unknown' || scope.status === 'ambiguous') return { id: { in: [] as string[] } }
+  if (scope.status === 'unknown' || scope.status === 'ambiguous') {
+    // Fall back to text search on project city/community fields using original input
+    const communityValues = variants(scope.communities)
+    // Use cityValues if available, otherwise fall back to variants of the original input
+    const baseValues = scope.cityValues.length > 0 ? scope.cityValues : variants([scope.input])
+    const values = scope.status === 'resolved'
+      ? [...baseValues, ...communityValues]
+      : baseValues
+    if (values.length === 0) return null
+    return {
+      countryIso2: scope.countryIso2!,
+      OR: [
+        ...exactTextConditions('city', values),
+        ...exactTextConditions('community', communityValues),
+      ],
+    }
+  }
   const communityValues = variants(scope.communities)
   const values = scope.status === 'resolved'
     ? [...scope.cityValues, ...communityValues]
@@ -150,7 +183,17 @@ export async function resolveCitySearchScope(
     const rankedRows = [...cityRows].sort((left, right) => candidateRank(left.name) - candidateRank(right.name))
     const bestRank = candidateRank(rankedRows[0].name)
     const bestRows = rankedRows.filter((row) => candidateRank(row.name) === bestRank)
-    if (bestRows.length > 1) return { ...EMPTY_SCOPE(input), status: 'ambiguous' }
+    if (bestRows.length > 1) {
+      // Ambiguous across markets - use provided country or default to first match's country
+      const fallbackCountry = country.code || bestRows[0].countryCode
+      return {
+        ...EMPTY_SCOPE(input),
+        status: 'ambiguous',
+        countryCode: fallbackCountry,
+        countryIso2: iso2(fallbackCountry),
+        cityValues: variants(candidates),
+      }
+    }
     const city = bestRows[0]
     const communities = new Set((city.communities || []).map((community) => community.name))
     if (city.name.toLowerCase() === 'ahmedabad' && city.countryCode === 'INDIA') {
@@ -200,7 +243,17 @@ export async function resolveCitySearchScope(
     const code = marketCode(row.countryIso2 || '')
     if (code) markets.add(code)
   })
-  if (markets.size > 1) return { ...EMPTY_SCOPE(input), status: 'ambiguous' }
+  if (markets.size > 1) {
+    // Ambiguous across markets in legacy search - use provided country or default
+    const fallbackCountry = country.code || Array.from(markets)[0]
+    return {
+      ...EMPTY_SCOPE(input),
+      status: 'ambiguous',
+      countryCode: fallbackCountry,
+      countryIso2: iso2(fallbackCountry),
+      cityValues: legacyValues,
+    }
+  }
   const legacyCountry = country.code || Array.from(markets)[0]
   if (!legacyCountry || markets.size === 0) return { ...EMPTY_SCOPE(input), status: 'unknown' }
 

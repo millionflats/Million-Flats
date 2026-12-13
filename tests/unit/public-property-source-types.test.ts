@@ -9,18 +9,7 @@ describe('public property source eligibility', () => {
     expect(manualPropertyPublicWhere()).toEqual({
       status: 'PUBLISHED',
       archivedAt: null,
-      OR: [
-        {
-          sourceType: 'MANUAL',
-          agent: {
-            approved: true,
-            user: { status: 'ACTIVE' },
-          },
-        },
-        {
-          sourceType: 'REELLY',
-        },
-      ],
+      sourceType: { in: ['MANUAL', 'REELLY'] },
     })
   })
 })

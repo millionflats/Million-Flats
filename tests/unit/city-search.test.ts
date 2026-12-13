@@ -81,7 +81,14 @@ describe('city search scope', () => {
     const scope = await resolveCitySearchScope('Springfield')
 
     expect(scope.status).toBe('ambiguous')
-    expect(buildProjectCityFilter(scope)).toEqual({ id: { in: [] } })
+    // Ambiguous cities now fall back to text-based search instead of impossible condition
+    const projectFilter = buildProjectCityFilter(scope)
+    expect(projectFilter).toMatchObject({
+      countryIso2: 'IN',
+      OR: expect.arrayContaining([
+        { city: { equals: 'Springfield', mode: 'insensitive' } },
+      ]),
+    })
     expect(propertyFindMany).not.toHaveBeenCalled()
     expect(projectFindMany).not.toHaveBeenCalled()
   })
@@ -116,7 +123,14 @@ describe('city search scope', () => {
     const invalidMarket = await resolveCitySearchScope('Mumbai', 'US')
 
     expect(unknown.status).toBe('unknown')
-    expect(buildManualPropertyCityFilter(unknown)).toEqual({ id: { in: [] } })
+    // Unknown cities now fall back to text-based search instead of impossible condition
+    const manualFilter = buildManualPropertyCityFilter(unknown)
+    expect(manualFilter).toMatchObject({
+      countryCode: 'INDIA',
+      OR: expect.arrayContaining([
+        { city: { equals: 'No Such City', mode: 'insensitive' } },
+      ]),
+    })
     expect(invalidMarket.status).toBe('unknown')
     expect(cityFindMany).toHaveBeenCalledTimes(1)
   })
