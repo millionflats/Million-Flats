@@ -83,7 +83,7 @@ export async function inspectVideoObject(params: {
     let probeOutput: string
     try {
       const result = await execFileAsync(
-        String(process.env.VIDEO_REELS_FFPROBE_PATH || 'ffprobe'),
+        process.env.VIDEO_REELS_FFPROBE_PATH?.trim() || 'ffprobe',
         [
           '-v', 'error',
           '-show_entries', 'format=duration:stream=codec_type',
@@ -97,8 +97,11 @@ export async function inspectVideoObject(params: {
       const code = typeof error === 'object' && error !== null && 'code' in error
         ? String(error.code)
         : ''
-      if (code === 'ENOENT') {
-        throw new VideoMediaError('Server-side video inspection is not configured', 'MEDIA_INSPECTOR_UNAVAILABLE')
+      if (code === 'ENOENT' || code === 'EACCES') {
+        throw new VideoMediaError(
+          'Video inspection is unavailable: install FFmpeg (ffprobe) on the server or set VIDEO_REELS_FFPROBE_PATH to its executable.',
+          'MEDIA_INSPECTOR_UNAVAILABLE',
+        )
       }
       throw new VideoMediaError('Uploaded media could not be inspected', 'INVALID_MEDIA')
     }

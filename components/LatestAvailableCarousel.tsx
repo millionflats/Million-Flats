@@ -206,7 +206,7 @@ export default function LatestAvailableCarousel({
           <article
             key={property.id}
             aria-label={`${property.title} property`}
-            className="flex h-[390px] w-[82vw] max-w-[330px] shrink-0 flex-col rounded-2xl border border-white/15 bg-[#132a46] p-5 text-white shadow-[0_16px_40px_rgba(0,0,0,0.18)] sm:w-[330px]"
+            className="flex min-h-[450px] w-[82vw] max-w-[330px] shrink-0 flex-col rounded-2xl border border-white/15 bg-[#132a46] p-5 text-white shadow-[0_16px_40px_rgba(0,0,0,0.18)] sm:w-[330px]"
           >
             <dl className="grid gap-3 text-sm">
               <div>
