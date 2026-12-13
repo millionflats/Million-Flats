@@ -18,7 +18,7 @@ export function manualPropertyPublicWhere(
     status: MANUAL_PROPERTY_PUBLIC_STATUS,
     archivedAt: null,
     ...(intent ? { intent } : {}),
-    sourceType: { in: MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES },
+    sourceType: { in: [...MANUAL_PROPERTY_PUBLIC_SOURCE_TYPES] },
   }
 }
 
