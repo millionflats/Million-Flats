@@ -32,29 +32,34 @@ function validateCredentials(credentials, projectId) {
   return credentials
 }
 
+function createAuthClient(projectId, credentials) {
+  const auth = new GoogleAuth({ projectId })
+  return credentials ? auth.fromJSON(credentials) : auth
+}
+
 function getAuthClient(projectId) {
   const googleCredentials = String(process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
   if (googleCredentials) {
     if (!fs.existsSync(googleCredentials)) throw new Error('GOOGLE_APPLICATION_CREDENTIALS points to a missing file')
-    return new GoogleAuth({
+    return createAuthClient(
       projectId,
-      credentials: validateCredentials(
+      validateCredentials(
         readCredentialFile(googleCredentials, 'GOOGLE_APPLICATION_CREDENTIALS'),
         projectId,
       ),
-    })
+    )
   }
 
   const keyPath = String(process.env.GCP_SERVICE_ACCOUNT_KEY_PATH || '').trim()
   if (keyPath) {
     if (!fs.existsSync(keyPath)) throw new Error('GCP_SERVICE_ACCOUNT_KEY_PATH points to a missing file')
-    return new GoogleAuth({
+    return createAuthClient(
       projectId,
-      credentials: validateCredentials(
+      validateCredentials(
         readCredentialFile(keyPath, 'GCP_SERVICE_ACCOUNT_KEY_PATH'),
         projectId,
       ),
-    })
+    )
   }
 
   const inlineJson = String(process.env.GCP_SERVICE_ACCOUNT_JSON || '').trim()
@@ -65,10 +70,7 @@ function getAuthClient(projectId) {
     } catch {
       throw new Error('GCP_SERVICE_ACCOUNT_JSON must contain valid JSON')
     }
-    return new GoogleAuth({
-      projectId,
-      credentials: validateCredentials(credentials, projectId),
-    })
+    return createAuthClient(projectId, validateCredentials(credentials, projectId))
   }
 
   return new GoogleAuth({ projectId })

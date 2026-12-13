@@ -22,10 +22,8 @@ export class GcsStorageProvider implements StorageProvider {
 
   constructor(config = getGcsStorageConfig()) {
     this.config = config
-    const authClient = new GoogleAuth({
-      projectId: config.projectId,
-      ...(config.credentialsJson ? { credentials: config.credentialsJson } : {}),
-    })
+    const auth = new GoogleAuth({ projectId: config.projectId })
+    const authClient = config.credentialsJson ? auth.fromJSON(config.credentialsJson) : auth
     this.storage = new Storage({
       projectId: config.projectId,
       authClient,
