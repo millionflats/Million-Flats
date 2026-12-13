@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { Storage } = require('@google-cloud/storage')
-const { GoogleAuth } = require('google-auth-library')
+const { GoogleAuth, JWT } = require('google-auth-library')
 
 function readRequired(name) {
   const value = String(process.env[name] || '').trim()
@@ -32,33 +32,41 @@ function validateCredentials(credentials, projectId) {
   return credentials
 }
 
-function createAuthClient(projectId, credentials) {
-  const auth = new GoogleAuth({ projectId })
-  return credentials ? auth.fromJSON(credentials) : auth
+function createServiceAccountClient(projectId, credentials) {
+  const validated = validateCredentials(credentials, projectId)
+  if (validated.type && validated.type !== 'service_account') {
+    throw new Error('GCP credentials must be a service account JSON object')
+  }
+  const email = String(validated.client_email || '').trim()
+  const key = typeof validated.private_key === 'string' ? validated.private_key : ''
+  const keyId = String(validated.private_key_id || '').trim()
+  if (!email || !key) {
+    throw new Error('GCP service account JSON is missing client_email or private_key')
+  }
+  return new JWT({
+    projectId,
+    email,
+    key,
+    ...(keyId ? { keyId } : {}),
+    scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+  })
 }
 
 function getAuthClient(projectId) {
   const googleCredentials = String(process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
   if (googleCredentials) {
     if (!fs.existsSync(googleCredentials)) throw new Error('GOOGLE_APPLICATION_CREDENTIALS points to a missing file')
-    return createAuthClient(
-      projectId,
-      validateCredentials(
-        readCredentialFile(googleCredentials, 'GOOGLE_APPLICATION_CREDENTIALS'),
-        projectId,
-      ),
-    )
+    const credentials = readCredentialFile(googleCredentials, 'GOOGLE_APPLICATION_CREDENTIALS')
+    validateCredentials(credentials, projectId)
+    return new GoogleAuth({ projectId })
   }
 
   const keyPath = String(process.env.GCP_SERVICE_ACCOUNT_KEY_PATH || '').trim()
   if (keyPath) {
     if (!fs.existsSync(keyPath)) throw new Error('GCP_SERVICE_ACCOUNT_KEY_PATH points to a missing file')
-    return createAuthClient(
+    return createServiceAccountClient(
       projectId,
-      validateCredentials(
-        readCredentialFile(keyPath, 'GCP_SERVICE_ACCOUNT_KEY_PATH'),
-        projectId,
-      ),
+      readCredentialFile(keyPath, 'GCP_SERVICE_ACCOUNT_KEY_PATH'),
     )
   }
 
@@ -70,7 +78,7 @@ function getAuthClient(projectId) {
     } catch {
       throw new Error('GCP_SERVICE_ACCOUNT_JSON must contain valid JSON')
     }
-    return createAuthClient(projectId, validateCredentials(credentials, projectId))
+    return createServiceAccountClient(projectId, credentials)
   }
 
   return new GoogleAuth({ projectId })

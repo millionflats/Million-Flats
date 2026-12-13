@@ -1,5 +1,5 @@
 import { Storage } from '@google-cloud/storage'
-import { GoogleAuth } from 'google-auth-library'
+import { GoogleAuth, JWT } from 'google-auth-library'
 import { getGcsStorageConfig, type GcsStorageConfig } from './storage.config'
 import { isStorageNotFound, StorageError } from './storage.errors'
 import type { SignedUrlResult, StorageMetadata, StorageProvider, StorageUploadOptions, StorageObject } from './storage.types'
@@ -22,8 +22,17 @@ export class GcsStorageProvider implements StorageProvider {
 
   constructor(config = getGcsStorageConfig()) {
     this.config = config
-    const auth = new GoogleAuth({ projectId: config.projectId })
-    const authClient = config.credentialsJson ? auth.fromJSON(config.credentialsJson) : auth
+    const authClient = config.serviceAccountCredentials
+      ? new JWT({
+          projectId: config.projectId,
+          email: config.serviceAccountCredentials.clientEmail,
+          key: config.serviceAccountCredentials.privateKey,
+          ...(config.serviceAccountCredentials.privateKeyId
+            ? { keyId: config.serviceAccountCredentials.privateKeyId }
+            : {}),
+          scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+        })
+      : new GoogleAuth({ projectId: config.projectId })
     this.storage = new Storage({
       projectId: config.projectId,
       authClient,
