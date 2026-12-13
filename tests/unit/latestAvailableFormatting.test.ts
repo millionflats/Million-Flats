@@ -3,6 +3,8 @@ import {
   formatLatestAvailableCategory,
   formatLatestAvailableFrequency,
   formatLatestAvailablePrice,
+  formatLatestAvailableLocation,
+  formatLatestAvailableRelativeTime,
   formatLatestAvailableUnitType,
 } from '@/lib/latestAvailableFormatting'
 import { mapLatestAvailableProperty } from '@/lib/latestAvailableProperties'
@@ -40,6 +42,41 @@ describe('Latest Available formatting', () => {
     expect(formatLatestAvailableArea(null)).toBe('Not Available')
   })
 
+  it('formats relative publication time through the 24-hour boundary', () => {
+    const now = Date.parse('2026-12-13T12:00:00.000Z')
+    const ago = (milliseconds: number) => new Date(now - milliseconds)
+
+    expect(formatLatestAvailableRelativeTime(ago(30_000), now)).toBe('Posted just now')
+    expect(formatLatestAvailableRelativeTime(ago(60_000), now)).toBe('Posted 1 min ago')
+    expect(formatLatestAvailableRelativeTime(ago(5 * 60_000), now)).toBe('Posted 5 min ago')
+    expect(formatLatestAvailableRelativeTime(ago(59 * 60_000), now)).toBe('Posted 59 min ago')
+    expect(formatLatestAvailableRelativeTime(ago(60 * 60_000), now)).toBe('Posted 1 hour ago')
+    expect(formatLatestAvailableRelativeTime(ago(12 * 60 * 60_000), now)).toBe('Posted 12 hours ago')
+    expect(formatLatestAvailableRelativeTime(ago(23 * 60 * 60_000), now)).toBe('Posted 23 hours ago')
+    expect(formatLatestAvailableRelativeTime(ago(24 * 60 * 60_000), now)).toBe('Posted 24 hours ago')
+  })
+
+  it('omits invalid, absent, future, and expired publication times', () => {
+    const now = Date.parse('2026-12-13T12:00:00.000Z')
+
+    expect(formatLatestAvailableRelativeTime(null, now)).toBeNull()
+    expect(formatLatestAvailableRelativeTime('not-a-date', now)).toBeNull()
+    expect(formatLatestAvailableRelativeTime(new Date(now + 1), now)).toBeNull()
+    expect(formatLatestAvailableRelativeTime(new Date(now - 24 * 60 * 60_000 - 1), now)).toBeNull()
+  })
+
+  it('joins complete and partial locations without duplicate values', () => {
+    expect(formatLatestAvailableLocation('Kalawad Road', 'Rajkot', 'Gujarat'))
+      .toBe('Kalawad Road, Rajkot, Gujarat')
+    expect(formatLatestAvailableLocation('Bodakdev', 'Ahmedabad', 'Gujarat'))
+      .toBe('Bodakdev, Ahmedabad, Gujarat')
+    expect(formatLatestAvailableLocation('Dubai Marina', 'Dubai', 'Dubai'))
+      .toBe('Dubai Marina, Dubai')
+    expect(formatLatestAvailableLocation(null, 'Rajkot', 'Gujarat')).toBe('Rajkot, Gujarat')
+    expect(formatLatestAvailableLocation('Rajkot', 'rajkot', null)).toBe('Rajkot')
+    expect(formatLatestAvailableLocation(null, null, null)).toBe('')
+  })
+
   it('maps stored category and rental frequency values', () => {
     expect(formatLatestAvailableCategory('RESIDENTIAL')).toBe('Residential')
     expect(formatLatestAvailableCategory('LAND')).toBe('Plot / Land')
@@ -64,6 +101,7 @@ describe('Latest Available formatting', () => {
       countryCode: 'INDIA',
       title: '3 BHK Apartment',
       bedrooms: 3,
+      publishedAt: new Date('2026-12-13T11:00:00.000Z'),
     })
 
     expect(property).toMatchObject({
@@ -79,6 +117,7 @@ describe('Latest Available formatting', () => {
       region: 'Gujarat',
       countryCode: 'INDIA',
       location: 'Bodakdev, Ahmedabad, Gujarat',
+      publishedAt: '2026-12-13T11:00:00.000Z',
     })
   })
 })

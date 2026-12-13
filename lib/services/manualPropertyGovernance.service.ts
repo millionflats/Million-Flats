@@ -60,7 +60,11 @@ export async function approveManualProperty(input: { propertyId: string; actorUs
   const updated = await prisma.$transaction(async (tx: any) => {
     const updatedProperty = await (tx as any).manualProperty.update({
       where: { id: propertyId },
-      data: { status: MANUAL_PROPERTY_PUBLIC_STATUS, rejectionReason: null } as any,
+      data: {
+        status: MANUAL_PROPERTY_PUBLIC_STATUS,
+        publishedAt: new Date(),
+        rejectionReason: null,
+      } as any,
       select: { id: true, status: true },
     })
 

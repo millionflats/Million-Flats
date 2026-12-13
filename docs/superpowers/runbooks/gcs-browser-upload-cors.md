@@ -47,6 +47,20 @@ The output must contain exactly:
 
 ## Preflight test
 
+The HTTP status alone is not proof that CORS is enabled. Confirm the response includes
+`Access-Control-Allow-Origin` for the exact requested origin:
+
+```powershell
+curl.exe -sS -D - -o NUL -X OPTIONS "https://storage.googleapis.com/millionflats-media/public/projects/cors-health-check" `
+  -H "Origin: https://millionflats.com" `
+  -H "Access-Control-Request-Method: PUT" `
+  -H "Access-Control-Request-Headers: content-type"
+```
+
+Repeat with `https://www.millionflats.com`. Both responses must include the matching
+`Access-Control-Allow-Origin` header and allow the `PUT` method and `Content-Type`
+request header. A `200` response without those CORS headers is a failed preflight.
+
 From a browser console on `https://millionflats.com`:
 
 ```javascript
@@ -63,6 +77,16 @@ The browser must receive a CORS response. A 403 or 404 response is acceptable fo
 probe; a network/CORS rejection is not.
 
 Repeat from `https://www.millionflats.com`.
+
+## Latest audit result
+
+On 2026-12-13, the bucket preflight returned HTTP 200 without
+`Access-Control-Allow-Origin` for either production origin. This indicates the active
+bucket CORS policy does not currently authorize the browser upload request. The
+approved exact-origin CORS configuration was not applied during this audit because
+the workspace has no `GCP_PROJECT_ID` or GCS administration credentials. Re-run the
+preflight and verify the applied bucket policy after an authorized operator applies
+`scripts/gcs-cors.json`.
 
 ## Signed PUT smoke test
 

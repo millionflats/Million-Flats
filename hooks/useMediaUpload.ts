@@ -1,6 +1,8 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { UploadClientError, uploadToSignedUrl } from '@/lib/upload-client'
+import { validateProjectMediaFile } from '@/lib/projectMediaUploadValidation'
 
 export type UploadFileState = 'selected' | 'requesting' | 'authorized' | 'uploading' | 'uploaded' | 'finalizing' | 'completed' | 'validation_failed' | 'upload_failed' | 'finalization_failed'
 
@@ -14,6 +16,8 @@ export interface UploadFile {
   progress: number
   error?: string
   s3Key?: string
+  contentType?: string
+  retryable?: boolean
 }
 
 export interface UseMediaUploadOptions {
@@ -30,9 +34,16 @@ export interface UseMediaUploadOptions {
 
 const MAX_CONCURRENT_UPLOADS = 3
 
-async function getErrorMessage(response: Response, fallback: string) {
+async function getErrorDetails(response: Response, fallback: string) {
   const body = await response.json().catch(() => null)
-  return typeof body?.message === 'string' ? body.message : fallback
+  return {
+    message: typeof body?.message === 'string' ? body.message : fallback,
+    code: typeof body?.code === 'string' ? body.code : undefined,
+  }
+}
+
+async function getErrorMessage(response: Response, fallback: string) {
+  return (await getErrorDetails(response, fallback)).message
 }
 
 export function useMediaUpload({ projectId, category, unitTypeId, presignEndpoint, finalizeEndpoint, buildPresignBody, buildFinalizeBody, onSuccess, onError }: UseMediaUploadOptions) {
@@ -40,8 +51,14 @@ export function useMediaUpload({ projectId, category, unitTypeId, presignEndpoin
   const filesRef = useRef(files)
   const queueRef = useRef<string[]>([])
   const activeUploadsRef = useRef(0)
-  const requestsRef = useRef<Map<string, XMLHttpRequest>>(new Map())
+  const requestsRef = useRef<Map<string, AbortController>>(new Map())
   const pumpQueueRef = useRef<() => void>(() => undefined)
+
+  useEffect(() => () => {
+    queueRef.current = []
+    for (const controller of requestsRef.current.values()) controller.abort()
+    requestsRef.current.clear()
+  }, [])
 
   const setFilesAndRef = useCallback((next: Map<string, UploadFile>) => {
     filesRef.current = next
@@ -56,49 +73,97 @@ export function useMediaUpload({ projectId, category, unitTypeId, presignEndpoin
     setFilesAndRef(next)
   }, [setFilesAndRef])
 
-  const doFinalize = useCallback(async (fileId: string, file: File, uploadId: string, s3Key: string, fileCategory: string, fileUnitTypeId?: string) => {
-    updateFile(fileId, { state: 'finalizing', progress: 100, error: undefined, s3Key })
-    let retryStorage = false
+  const doFinalize = useCallback(async (
+    fileId: string,
+    file: File,
+    uploadId: string,
+    s3Key: string,
+    fileCategory: string,
+    contentType: string,
+    controller: AbortController,
+    fileUnitTypeId?: string,
+  ) => {
+    updateFile(fileId, { state: 'finalizing', progress: 100, error: undefined, s3Key, retryable: false })
     try {
-      const body = buildFinalizeBody ? buildFinalizeBody(file, s3Key, fileCategory, fileUnitTypeId) : {
+      const body: Record<string, unknown> = buildFinalizeBody ? {
+        ...buildFinalizeBody(file, s3Key, fileCategory, fileUnitTypeId),
+        contentType,
+      } : {
         s3Key,
         fileName: file.name,
         fileSizeBytes: file.size,
-        contentType: file.type,
+        contentType,
         category: fileCategory,
         unitTypeId: fileUnitTypeId,
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'mimeType')) {
+        body.mimeType = contentType
       }
       const response = await fetch(finalizeEndpoint || `/api/admin/projects/${projectId}/media/finalize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, uploadId }),
+        signal: controller.signal,
       })
 
       if (!response.ok) {
-        const message = await getErrorMessage(response, 'Media registration failed.')
-        retryStorage = response.status < 500
-        throw new Error(retryStorage ? `${message} Please retry the file upload.` : `${message} The file is uploaded; retry to finish registration.`)
+        const details = await getErrorDetails(response, 'Media registration failed.')
+        const objectMissing = response.status === 404 && details.code === 'STORAGE_OBJECT_NOT_FOUND'
+        const retryable = objectMissing || response.status === 429 || response.status >= 500
+        const message = objectMissing
+          ? `${details.message} Please retry the file upload.`
+          : retryable
+            ? `${details.message} The file is uploaded; retry to finish registration.`
+            : details.message
+        updateFile(fileId, {
+          state: objectMissing ? 'upload_failed' : 'finalization_failed',
+          progress: objectMissing ? 0 : 100,
+          error: message,
+          retryable,
+        })
+        onError?.(fileId, message)
+        return
       }
 
       const result = await response.json()
-      updateFile(fileId, { state: 'completed', progress: 100, error: undefined })
-      onSuccess?.(result.media, s3Key)
+      const media = result?.uploadedMedia
+        || (Array.isArray(result?.media) ? result.media[result.media.length - 1] : result?.media)
+      if (!media || typeof media !== 'object') throw new Error('Media registration returned an invalid response.')
+      updateFile(fileId, { state: 'completed', progress: 100, error: undefined, retryable: false })
+      onSuccess?.(media, s3Key)
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      const message = error instanceof Error ? error.message : 'Media registration failed.'
-      updateFile(fileId, { state: retryStorage ? 'upload_failed' : 'finalization_failed', progress: retryStorage ? 0 : 100, error: message })
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return
+      const message = error instanceof Error
+        ? `${error.message} The file is uploaded; retry to finish registration.`
+        : 'The file is uploaded, but registration could not be confirmed. Retry to finish registration.'
+      updateFile(fileId, { state: 'finalization_failed', progress: 100, error: message, retryable: true })
       onError?.(fileId, message)
     }
   }, [buildFinalizeBody, finalizeEndpoint, projectId, updateFile, onSuccess, onError])
 
-  const doUpload = useCallback(async (fileId: string, file: File, uploadId: string, fileCategory: string, fileUnitTypeId?: string) => {
-    let stage: 'authorization' | 'storage' = 'authorization'
+  const doUpload = useCallback(async (
+    fileId: string,
+    file: File,
+    uploadId: string,
+    fileCategory: string,
+    fileUnitTypeId?: string,
+  ) => {
+    let stage: 'validation' | 'authorization' | 'storage' = 'validation'
+    const controller = new AbortController()
+    requestsRef.current.set(fileId, controller)
     try {
       updateFile(fileId, { state: 'requesting', progress: 0, error: undefined })
-      const body = buildPresignBody ? buildPresignBody(file, fileCategory) : {
+      const contentType = await validateProjectMediaFile(file, fileCategory)
+      updateFile(fileId, { contentType })
+
+      stage = 'authorization'
+      const body = buildPresignBody ? {
+        ...buildPresignBody(file, fileCategory, fileUnitTypeId),
+        contentType,
+      } : {
         fileName: file.name,
         fileSizeBytes: file.size,
-        contentType: file.type,
+        contentType,
         category: fileCategory,
         unitTypeId: fileUnitTypeId,
       }
@@ -106,50 +171,61 @@ export function useMediaUpload({ projectId, category, unitTypeId, presignEndpoin
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, uploadId }),
+        signal: controller.signal,
       })
 
       if (!response.ok) {
-        throw new Error(await getErrorMessage(response, 'Could not authorize this upload.'))
+        const details = await getErrorDetails(response, 'Could not authorize this upload.')
+        const retryable = response.status === 429 || response.status >= 500
+        const message = details.message
+        updateFile(fileId, {
+          state: retryable ? 'upload_failed' : 'validation_failed',
+          progress: 0,
+          error: message,
+          retryable,
+        })
+        onError?.(fileId, message)
+        return
       }
 
       const authorization = await response.json()
       if (typeof authorization.uploadUrl !== 'string' || typeof authorization.s3Key !== 'string') {
-        throw new Error('Upload authorization returned an invalid response.')
+        updateFile(fileId, {
+          state: 'validation_failed',
+          progress: 0,
+          error: 'Upload authorization returned an invalid response.',
+          retryable: false,
+        })
+        return
       }
-      updateFile(fileId, { state: 'authorized', progress: 0, s3Key: authorization.s3Key })
+      updateFile(fileId, { state: 'authorized', progress: 0, s3Key: authorization.s3Key, contentType })
 
       stage = 'storage'
       updateFile(fileId, { state: 'uploading', progress: 0 })
-      await new Promise<void>((resolve, reject) => {
-        const request = new XMLHttpRequest()
-        requestsRef.current.set(fileId, request)
-        request.open('PUT', authorization.uploadUrl)
-        request.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
-        request.upload.onprogress = (event) => {
-          if (event.lengthComputable && event.total > 0) {
-            updateFile(fileId, { progress: Math.min(100, Math.round((event.loaded / event.total) * 100)) })
-          }
-        }
-        request.onload = () => request.status >= 200 && request.status < 300
-          ? resolve()
-          : reject(new Error('Storage upload failed. Please retry.'))
-        request.onerror = () => reject(new Error('Storage upload failed. Check your connection and retry.'))
-        request.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'))
-        request.send(file)
-      })
-      requestsRef.current.delete(fileId)
+      await uploadToSignedUrl(
+        authorization.uploadUrl,
+        file,
+        (progress) => updateFile(fileId, { progress: Math.min(99, progress) }),
+        { signal: controller.signal, contentType },
+      )
       updateFile(fileId, { state: 'uploaded', progress: 100, s3Key: authorization.s3Key })
-      await doFinalize(fileId, file, uploadId, authorization.s3Key, fileCategory, fileUnitTypeId)
+      await doFinalize(fileId, file, uploadId, authorization.s3Key, fileCategory, contentType, controller, fileUnitTypeId)
     } catch (error) {
-      requestsRef.current.delete(fileId)
-      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (
+        controller.signal.aborted
+        || (error instanceof UploadClientError && error.code === 'ABORTED')
+        || (error instanceof DOMException && error.name === 'AbortError')
+      ) return
       const message = error instanceof Error ? error.message : 'Upload failed. Please retry.'
       updateFile(fileId, {
-        state: stage === 'authorization' ? 'validation_failed' : 'upload_failed',
+        state: stage === 'validation' ? 'validation_failed' : 'upload_failed',
         progress: 0,
         error: message,
+        retryable: stage !== 'validation',
       })
       onError?.(fileId, message)
+    } finally {
+      if (requestsRef.current.get(fileId) === controller) requestsRef.current.delete(fileId)
     }
   }, [buildPresignBody, presignEndpoint, projectId, updateFile, doFinalize, onError])
 
@@ -195,19 +271,58 @@ export function useMediaUpload({ projectId, category, unitTypeId, presignEndpoin
     setFilesAndRef(next)
   }, [setFilesAndRef])
 
+  const cancelUploads = useCallback(() => {
+    queueRef.current = []
+    for (const entry of filesRef.current.values()) {
+      if (!['selected', 'requesting', 'authorized', 'uploading', 'uploaded', 'finalizing'].includes(entry.state)) {
+        continue
+      }
+
+      const controller = requestsRef.current.get(entry.id)
+      controller?.abort()
+      requestsRef.current.delete(entry.id)
+      const retryRegistration = Boolean(entry.s3Key && ['uploaded', 'finalizing'].includes(entry.state))
+      updateFile(entry.id, {
+        state: retryRegistration ? 'finalization_failed' : 'upload_failed',
+        progress: retryRegistration ? 100 : 0,
+        error: retryRegistration
+          ? 'Upload closed before registration was confirmed. Retry to finish registration.'
+          : 'Upload cancelled. Retry to continue.',
+        retryable: true,
+      })
+    }
+  }, [updateFile])
+
   const retryFile = useCallback((fileId: string) => {
     const entry = filesRef.current.get(fileId)
-    if (!entry || !['validation_failed', 'upload_failed', 'finalization_failed'].includes(entry.state)) return
+    if (
+      !entry
+      || entry.retryable === false
+      || !['upload_failed', 'finalization_failed'].includes(entry.state)
+    ) return
     if (entry.state === 'finalization_failed' && entry.s3Key) {
-      void doFinalize(fileId, entry.file, entry.uploadId, entry.s3Key, entry.category, entry.unitTypeId)
+      const controller = new AbortController()
+      requestsRef.current.set(fileId, controller)
+      void doFinalize(
+        fileId,
+        entry.file,
+        entry.uploadId,
+        entry.s3Key,
+        entry.category,
+        entry.contentType || entry.file.type,
+        controller,
+        entry.unitTypeId,
+      ).finally(() => {
+        if (requestsRef.current.get(fileId) === controller) requestsRef.current.delete(fileId)
+      })
       return
     }
-    updateFile(fileId, { state: 'selected', progress: 0, error: undefined })
+    updateFile(fileId, { state: 'selected', progress: 0, error: undefined, retryable: undefined })
     queueRef.current.push(fileId)
     pumpQueue()
   }, [doFinalize, updateFile, pumpQueue])
 
-  return { files: Array.from(files.values()), addFiles, removeFile, retryFile }
+  return { files: Array.from(files.values()), addFiles, removeFile, retryFile, cancelUploads }
 }
 
 export interface UseBrochureUploadOptions {

@@ -48,6 +48,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     where: { id },
     data: {
       status: MANUAL_PROPERTY_PUBLIC_STATUS,
+      publishedAt: new Date(),
       rejectionReason: null,
     } as any,
     select: { id: true, status: true },

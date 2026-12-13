@@ -1168,6 +1168,7 @@ model ManualProperty {
   tour3dUrl String? @map("tour_3d_url")
 
   submittedAt DateTime? @map("submitted_at")
+  publishedAt DateTime? @map("published_at")
 
   agent                 Agent                                @relation(fields: [agentId], references: [id], onDelete: Cascade)
   developer             Developer?                           @relation(fields: [developerId], references: [id], onDelete: SetNull)
@@ -1192,6 +1193,7 @@ model ManualProperty {
   @@index([status, intent])
   // Sitemap: cursor pagination ordering (deterministic, stable across concurrent writes)
   @@index([status, updatedAt, id])
+  @@index([status, sourceType, publishedAt, id])
   @@index([sourceProvider, sourceListingId])
   @@index([sourceUrl])
   @@index([countryCode, city])
@@ -1519,6 +1521,7 @@ model ManualPropertyModerationLog {
 model ManualPropertyMedia {
   id                    String                      @id @default(uuid())
   propertyId            String                      @map("property_id")
+  uploadId              String?                     @map("upload_id")
   category              ManualPropertyMediaCategory
   url                   String
   s3Key                 String?                     @map("s3_key")
@@ -1535,6 +1538,7 @@ model ManualPropertyMedia {
 
   @@index([propertyId])
   @@index([category])
+  @@unique([propertyId, uploadId])
   @@map("manual_property_media")
 }
 

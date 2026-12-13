@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 const mockRequireAgentDraftSession = jest.fn() as jest.MockedFunction<() => Promise<{ ok: boolean; agentId: string }>>
-const mockS3ObjectExists = jest.fn() as jest.MockedFunction<(key: string) => Promise<boolean>>
+const mockGetFileMetadata = jest.fn() as jest.MockedFunction<(key: string) => Promise<{ sizeBytes: number; contentType: string }>>
 const mockDeleteFromS3 = jest.fn() as jest.MockedFunction<(key: string) => Promise<void>>
 const mockCreate = jest.fn() as jest.MockedFunction<(data: any) => Promise<{ id: string }>>
 const mockFindMany = jest.fn() as jest.MockedFunction<(args?: unknown) => Promise<any[]>>
 const mockFindFirst = jest.fn() as jest.MockedFunction<(args?: unknown) => Promise<any | null>>
+const mockFindUnique = jest.fn() as jest.MockedFunction<(args?: unknown) => Promise<any | null>>
+const mockAggregate = jest.fn() as jest.MockedFunction<(args?: unknown) => Promise<any>>
+const mockUpsert = jest.fn() as jest.MockedFunction<(args?: unknown) => Promise<any>>
 
 jest.mock('next/server', () => {
   class MockNextResponse {
@@ -37,6 +40,9 @@ jest.mock('@/lib/prisma', () => ({
     manualPropertyMedia: {
       create: mockCreate,
       findMany: mockFindMany,
+      findUnique: mockFindUnique,
+      aggregate: mockAggregate,
+      upsert: mockUpsert,
       deleteMany: jest.fn(),
     },
   },
@@ -44,7 +50,10 @@ jest.mock('@/lib/prisma', () => ({
 
 jest.mock('@/lib/s3', () => ({
   deleteFromS3: mockDeleteFromS3,
-  s3ObjectExists: mockS3ObjectExists,
+}))
+
+jest.mock('@/lib/storage', () => ({
+  getStorageProvider: () => ({ getFileMetadata: mockGetFileMetadata }),
 }))
 
 import { POST } from '@/app/api/manual-properties/upload/complete/route'
@@ -55,12 +64,25 @@ describe('upload lifecycle regression checks', () => {
     mockRequireAgentDraftSession.mockResolvedValue({ ok: true, agentId: 'agent-1' })
     mockFindFirst.mockResolvedValue({ id: 'prop-1', status: 'DRAFT' })
     mockFindMany.mockResolvedValue([])
-    mockCreate.mockResolvedValue({ id: 'media-1' })
-    mockS3ObjectExists.mockResolvedValue(true)
+    mockCreate.mockResolvedValue({ id: 'media-1' } as any)
+    mockFindUnique.mockResolvedValue(null)
+    mockAggregate.mockResolvedValue({ _max: { position: 2 } })
+    mockUpsert.mockResolvedValue({
+      id: 'media-1',
+      category: 'OTHER',
+      url: 'https://cdn.example.com/image.jpg',
+      altText: 'Image',
+      position: 3,
+      mimeType: 'image/jpeg',
+      sizeBytes: 123,
+      createdAt: new Date('2026-12-13T12:00:00.000Z'),
+    })
+    mockGetFileMetadata.mockResolvedValue({ sizeBytes: 123, contentType: 'image/jpeg' })
   })
 
   it('rejects upload completion when the object is missing from storage', async () => {
-    mockS3ObjectExists.mockResolvedValue(false)
+    const { StorageError } = await import('@/lib/storage/storage.errors')
+    mockGetFileMetadata.mockRejectedValue(new StorageError('Storage object not found', 'NOT_FOUND'))
 
     const response = await POST(
       new Request('http://localhost/api/manual-properties/upload/complete', {
@@ -80,5 +102,40 @@ describe('upload lifecycle regression checks', () => {
 
     expect(response.status).toBe(404)
     expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpsert).not.toHaveBeenCalled()
+  })
+
+  it('uses the upload ID to save metadata idempotently and returns the created record', async () => {
+    const response = await POST(
+      new Request('http://localhost/api/manual-properties/upload/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          propertyId: 'prop-1',
+          category: 'OTHER',
+          url: 'https://cdn.example.com/image.jpg',
+          s3Key: 'public/properties/prop-1/images/image.jpg',
+          mimeType: 'image/jpeg',
+          sizeBytes: 123,
+          altText: 'Image',
+          uploadId: 'cfa713dc-2a83-4d6c-a842-9b7730d86a81',
+        }),
+      })
+    )
+
+    expect(response.status).toBe(200)
+    expect(mockUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        propertyId_uploadId: {
+          propertyId: 'prop-1',
+          uploadId: 'cfa713dc-2a83-4d6c-a842-9b7730d86a81',
+        },
+      },
+    }))
+    expect((response as any).body).toMatchObject({
+      success: true,
+      uploadedMedia: { id: 'media-1', category: 'OTHER' },
+      media: [],
+    })
   })
 })

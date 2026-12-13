@@ -97,7 +97,11 @@ export async function decideModerationCase(input: {
           if (decision === 'APPROVED') {
             await (tx as any).manualProperty.update({
               where: { id: entityId },
-              data: { status: MANUAL_PROPERTY_PUBLIC_STATUS, rejectionReason: null } as any,
+              data: {
+                status: MANUAL_PROPERTY_PUBLIC_STATUS,
+                publishedAt: new Date(),
+                rejectionReason: null,
+              } as any,
               select: { id: true },
             })
 

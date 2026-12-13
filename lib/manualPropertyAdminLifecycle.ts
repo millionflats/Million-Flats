@@ -85,7 +85,9 @@ export async function applyManualPropertyAdminAction(input: {
 
   const data: any = { status: nextStatus }
   if (nextStatus === MANUAL_PROPERTY_PUBLIC_STATUS) {
-    data.submittedAt = new Date()
+    const publishedAt = new Date()
+    data.publishedAt = publishedAt
+    data.submittedAt = publishedAt
     data.archivedAt = null
     data.archivedBy = null
     data.rejectionReason = null

@@ -280,6 +280,7 @@ export async function restoreAgent(agentId: string, actorUserId: string): Promis
 
     const restoredAt = agent.archivedAt
     const archiveActorId = agent.archivedBy
+    const publishedAt = new Date()
     const propertyResult = await tx.manualProperty.updateMany({
       where: {
         agentId: id,
@@ -290,6 +291,7 @@ export async function restoreAgent(agentId: string, actorUserId: string): Promis
       },
       data: {
         status: 'PUBLISHED',
+        publishedAt,
         archivedAt: null,
         archivedBy: null,
         archivedByAgentAt: null,

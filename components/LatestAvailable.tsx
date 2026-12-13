@@ -3,7 +3,7 @@ import LatestAvailableCarousel from '@/components/LatestAvailableCarousel'
 
 export default async function LatestAvailable() {
   try {
-    const properties = await getLatestAvailableProperties()
+    const { properties, asOf } = await getLatestAvailableProperties()
     if (properties.length === 0) return null
 
     return (
@@ -24,7 +24,7 @@ export default async function LatestAvailable() {
             </h2>
           </div>
 
-          <LatestAvailableCarousel properties={properties} />
+          <LatestAvailableCarousel properties={properties} initialNow={asOf} />
         </div>
       </section>
     )

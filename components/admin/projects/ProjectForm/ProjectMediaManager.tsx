@@ -306,6 +306,8 @@ export function ProjectMediaManager({ projectId }: ProjectMediaManagerProps) {
             {floorPlanCards.map((card) => {
               const upload = [...floorPlanUploader.files].reverse().find((item) => item.unitTypeId === card.unitTypeId)
               const isUploading = upload && !['completed', 'upload_failed', 'validation_failed', 'finalization_failed'].includes(upload.state)
+              const canRetry = upload?.retryable !== false
+                && ['upload_failed', 'finalization_failed'].includes(upload?.state || '')
               const isPdf = card.plan?.mimeType === 'application/pdf' || Boolean(card.plan?.fileName?.match(/\.pdf$/i)) || Boolean(card.plan?.imageUrl?.match(/\.pdf(?:$|\?)/i))
               const atLimit = floorPlanSummary.uploaded >= floorPlanSummary.configured && !card.plan
               const status = upload?.state === 'uploading'
@@ -343,7 +345,7 @@ export function ProjectMediaManager({ projectId }: ProjectMediaManagerProps) {
                         <div className="h-full bg-amber-400 transition-[width]" style={{ width: `${upload.progress}%` }} />
                       </div>
                       {upload.error ? <p className="mt-2 text-xs text-red-300">{upload.error}</p> : null}
-                      {upload.error ? <button type="button" onClick={() => floorPlanUploader.retryFile(upload.id)} className="mt-2 text-xs text-amber-300">Retry</button> : null}
+                      {canRetry ? <button type="button" onClick={() => floorPlanUploader.retryFile(upload.id)} className="mt-2 text-xs text-amber-300">Retry</button> : null}
                       <button type="button" onClick={() => floorPlanUploader.removeFile(upload.id)} className="ml-3 mt-2 text-xs text-white/50">Remove</button>
                     </div>
                   </div>

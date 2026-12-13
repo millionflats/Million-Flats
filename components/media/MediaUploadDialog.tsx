@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMediaUpload, type UploadFile } from "@/hooks/useMediaUpload";
 import type { GlobalDropdownOption } from "@/components/ui/GlobalDropdown";
 import GlobalDropdown from "@/components/ui/GlobalDropdown";
@@ -42,7 +42,7 @@ export function MediaUploadDialog({
   const [dragging, setDragging] = useState(false);
   const light = appearance === "light";
   const inputRef = useRef<HTMLInputElement>(null);
-  const { files, addFiles, removeFile, retryFile } = useMediaUpload({
+  const { files, addFiles, removeFile, retryFile, cancelUploads } = useMediaUpload({
     projectId: entityId,
     category,
     presignEndpoint,
@@ -52,13 +52,17 @@ export function MediaUploadDialog({
       buildFinalizeBody(file, fileCategory, s3Key),
     onSuccess: (media) => onComplete?.(media),
   });
+  useEffect(() => {
+    if (!isOpen) cancelUploads();
+  }, [isOpen, cancelUploads]);
   if (!isOpen) return null;
-  const add = (items: File[]) =>
-    addFiles(
-      items.filter(
-        (file) => file.type.startsWith("image/"),
-      ),
-    );
+  const add = (items: File[]) => addFiles(items);
+  const isFloorPlan = ["floor_plan", "floor_plans"].includes(
+    category.trim().toLowerCase().replace(/-/g, "_"),
+  );
+  const acceptedTypes = isFloorPlan
+    ? "image/jpeg,image/png,image/webp,image/avif,image/svg+xml,application/pdf"
+    : "image/jpeg,image/png,image/webp,image/avif";
   const complete =
     files.length > 0 && files.every((file) => file.state === "completed");
   return (
@@ -131,7 +135,9 @@ export function MediaUploadDialog({
             <p
               className={`mt-1 text-xs ${light ? "text-gray-500" : "text-white/40"}`}
             >
-              or choose multiple image files
+              {isFloorPlan
+                ? "or choose JPG, PNG, WebP, AVIF, SVG, or PDF files"
+                : "or choose multiple JPG, PNG, WebP, or AVIF files"}
             </p>
             <button
               type="button"
@@ -144,7 +150,7 @@ export function MediaUploadDialog({
               ref={inputRef}
               type="file"
               multiple
-              accept="image/*"
+              accept={acceptedTypes}
               className="hidden"
               onChange={(event) => {
                 add(Array.from(event.target.files || []));
@@ -203,6 +209,8 @@ function UploadRow({
     "upload_failed",
     "finalization_failed",
   ].includes(file.state);
+  const canRetry = file.retryable !== false
+    && ["upload_failed", "finalization_failed"].includes(file.state);
   const status = {
     selected: "Queued",
     requesting: "Preparing upload",
@@ -232,7 +240,7 @@ function UploadRow({
           style={{ width: `${file.progress}%` }}
         />
       </div>
-      {failed ? (
+      {canRetry ? (
         <button
           type="button"
           onClick={onRetry}

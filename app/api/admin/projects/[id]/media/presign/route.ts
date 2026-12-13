@@ -3,6 +3,7 @@ import { requireAdminSession } from '@/lib/adminAuth'
 import { buildProjectMediaTypeKey, createSignedPutUrlForKey } from '@/lib/s3'
 import { prisma } from '@/lib/prisma'
 import { PROJECT_MEDIA_CATEGORY_VALUES } from '@/lib/projectMediaTaxonomy'
+import { StorageError } from '@/lib/storage/storage.errors'
 
 export const runtime = 'nodejs'
 
@@ -47,8 +48,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ success: false, message: auth.message }, { status: auth.status })
   }
 
+  const requestId = req.headers.get('x-request-id')?.slice(0, 128) || crypto.randomUUID()
+  let stage = 'request_validation'
+  let uploadContext: Record<string, unknown> = { projectId: params.id, userId: auth.userId }
   try {
     const { fileName, fileSizeBytes, contentType, category, unitTypeId, uploadId } = await req.json()
+    uploadContext = {
+      ...uploadContext,
+      uploadId: typeof uploadId === 'string' ? uploadId : null,
+      fileName: typeof fileName === 'string' ? fileName.slice(0, 160) : null,
+      fileSizeBytes: typeof fileSizeBytes === 'number' ? fileSizeBytes : null,
+      contentType: typeof contentType === 'string' ? contentType.slice(0, 100) : null,
+      category: typeof category === 'string' ? category.slice(0, 40) : null,
+    }
 
     if (typeof uploadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(uploadId)) {
       return NextResponse.json({ success: false, message: 'A valid upload ID is required' }, { status: 400 })
@@ -163,6 +175,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       mediaType: category.toLowerCase(),
     })
 
+    stage = 'signed_url_generation'
     const signed = await createSignedPutUrlForKey({
       key: s3Key,
       contentType,
@@ -178,10 +191,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       expiresIn: 600,
     })
   } catch (err: any) {
-    console.error('[POST /api/admin/projects/[id]/media/presign]', err)
+    console.error(JSON.stringify({
+      event: 'project_media_presign_failed',
+      requestId,
+      ...uploadContext,
+      storageProvider: 'gcs',
+      stage,
+      httpStatus: 503,
+      errorCode: err instanceof StorageError ? err.code : 'UNKNOWN',
+      error: err instanceof Error ? err.message.replace(/https?:\/\/\S+/gi, '[redacted-url]').slice(0, 240) : 'Unknown error',
+    }))
     return NextResponse.json(
-      { success: false, message: 'Failed to generate presigned URL' },
-      { status: 500 }
+      { success: false, code: 'STORAGE_PRESIGN_FAILED', message: 'The upload service could not prepare this file. Please retry shortly.' },
+      { status: 503 }
     )
   }
 }

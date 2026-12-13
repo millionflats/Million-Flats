@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { manualPropertyPublicWhere } from '@/lib/publicManualProperties'
+import { formatLatestAvailableLocation } from '@/lib/latestAvailableFormatting'
 
 export const LATEST_AVAILABLE_LIMIT = 12
 
@@ -16,6 +17,7 @@ const latestAvailableSelect = {
   locality: true,
   city: true,
   region: true,
+  publishedAt: true,
   countryCode: true,
   title: true,
   bedrooms: true,
@@ -39,6 +41,7 @@ export type LatestAvailableProperty = {
   title: string
   bedrooms: number
   location: string
+  publishedAt: string | null
 }
 
 function safeText(value: unknown) {
@@ -65,6 +68,9 @@ export function mapLatestAvailableProperty(row: LatestAvailableRow): LatestAvail
   const locality = safeText(row.locality)
   const city = safeText(row.city)
   const region = safeText(row.region)
+  const publishedAt = row.publishedAt instanceof Date && Number.isFinite(row.publishedAt.getTime())
+    ? row.publishedAt.toISOString()
+    : null
 
   return {
     id: String(row.id),
@@ -81,20 +87,27 @@ export function mapLatestAvailableProperty(row: LatestAvailableRow): LatestAvail
     countryCode: normalizeCountryCode(row.countryCode),
     title: safeText(row.title) || 'Property inquiry',
     bedrooms: Number.isFinite(row.bedrooms) && row.bedrooms > 0 ? row.bedrooms : 0,
-    location: [locality, city, region].filter(Boolean).join(', '),
+    location: formatLatestAvailableLocation(locality, city, region),
+    publishedAt,
   }
 }
 
 export async function getLatestAvailableProperties(limit = LATEST_AVAILABLE_LIMIT) {
   const take = Math.min(LATEST_AVAILABLE_LIMIT, Math.max(1, Math.floor(limit)))
+  const now = new Date()
+  const publishedSince = new Date(now.getTime() - 24 * 60 * 60 * 1000)
   const rows = await prisma.manualProperty.findMany({
     where: {
       ...manualPropertyPublicWhere(),
+      publishedAt: { gte: publishedSince, lte: now },
     },
     select: latestAvailableSelect,
-    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
     take,
   })
 
-  return rows.map(mapLatestAvailableProperty)
+  return {
+    properties: rows.map(mapLatestAvailableProperty),
+    asOf: now.toISOString(),
+  }
 }

@@ -31,7 +31,7 @@ describe('signed upload diagnostics', () => {
       .rejects.toMatchObject({
         code: 'UNAUTHORIZED',
         stage: 'upload',
-        message: 'The upload authorization expired. Please retry.',
+        message: 'Storage rejected the upload authorization. It may have expired or lack bucket write permission.',
       })
 
     expect(consoleError).toHaveBeenCalledWith('[upload-client] upload_failed', { status: 403 })

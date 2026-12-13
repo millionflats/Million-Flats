@@ -64,6 +64,7 @@ export type RunSignedUploadRequest = {
 
 export type SignedUploadOptions = {
   signal?: AbortSignal
+  contentType?: string
   retry?: {
     maxAttempts: number
     delayMs: readonly number[]
@@ -129,10 +130,9 @@ async function classifyStatusZero(uploadUrl: string): Promise<UploadErrorCode> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'NETWORK'
 
   try {
-    const sameOriginProbe = await fetch(`/robots.txt?upload-health=${Date.now()}`, {
+    await fetch(`/robots.txt?upload-health=${Date.now()}`, {
       cache: 'no-store',
     })
-    if (!sameOriginProbe.ok) return 'NETWORK'
   } catch {
     return 'NETWORK'
   }
@@ -155,13 +155,20 @@ async function classifyStatusZero(uploadUrl: string): Promise<UploadErrorCode> {
 function uploadOnce(
   uploadUrl: string,
   file: File,
+  contentType?: string,
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,
 ) {
   return new Promise<boolean>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadClientError('The upload was cancelled.', 'ABORTED', 'upload', false))
+      return
+    }
+
     const request = new XMLHttpRequest()
     request.open('PUT', String(uploadUrl))
-    request.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+    request.timeout = 10 * 60 * 1000
+    request.setRequestHeader('Content-Type', contentType || file.type || 'application/octet-stream')
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100))
     }
@@ -169,11 +176,19 @@ function uploadOnce(
       const code = await classifyStatusZero(uploadUrl)
       reject(new UploadClientError(
         code === 'CORS_OR_CONFIGURATION'
-          ? 'The upload endpoint rejected the browser request. Please retry or contact support.'
+          ? 'The browser blocked the storage request. The bucket CORS or endpoint configuration may need attention.'
           : 'The network interrupted the upload. Please retry.',
         code,
         'upload',
         code === 'NETWORK',
+      ))
+    }
+    request.ontimeout = () => {
+      reject(new UploadClientError(
+        'The upload timed out. Please retry to get a fresh upload authorization.',
+        'NETWORK',
+        'upload',
+        false,
       ))
     }
     request.onload = () => {
@@ -183,10 +198,17 @@ function uploadOnce(
         return
       }
       logUploadIssue('upload_failed', { status: request.status })
+      const message = request.status === 401 || request.status === 403
+        ? 'Storage rejected the upload authorization. It may have expired or lack bucket write permission.'
+        : request.status === 404
+          ? 'The signed storage destination was not found. Retry to request a fresh upload authorization.'
+          : request.status === 413
+            ? 'Storage rejected this file because it exceeds the upload limit.'
+            : request.status >= 500
+              ? 'The storage service is temporarily unavailable. Please retry.'
+              : 'Storage rejected the upload. Check the file format and retry.'
       reject(new UploadClientError(
-        request.status === 401 || request.status === 403
-          ? 'The upload authorization expired. Please retry.'
-          : 'Upload to storage failed. Please retry.',
+        message,
         request.status === 401 || request.status === 403
           ? 'UNAUTHORIZED'
           : 'STORAGE_REJECTED',
@@ -247,7 +269,7 @@ export async function uploadToSignedUrl(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      return await uploadOnce(uploadUrl, file, onProgress, options?.signal)
+      return await uploadOnce(uploadUrl, file, options?.contentType, onProgress, options?.signal)
     } catch (error) {
       if (!(error instanceof UploadClientError)) throw error
       lastError = error

@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { requireAgentDraftSession } from '@/lib/agentAuth'
-import { createSignedPutUrl } from '@/lib/s3'
+import { createSignedPutUrl, createSignedPutUrlForKey } from '@/lib/s3'
 import { buildAssetUrl } from '@/lib/assetUrl'
 import { PROPERTY_FLOOR_PLAN_ALLOWED_TYPES, PROPERTY_MEDIA_ALLOWED_TYPES, PROPERTY_MEDIA_MAX_IMAGE_BYTES } from '@/lib/propertyMedia'
+import { StorageError } from '@/lib/storage/storage.errors'
 
 export const runtime = 'nodejs'
 
@@ -18,6 +19,7 @@ const BodySchema = z.object({
   filename: z.string().trim().min(1).max(160),
   contentType: z.string().trim().min(1).max(100),
   sizeBytes: z.number().int().min(1),
+  uploadId: z.string().uuid().optional(),
   altText: z.string().trim().max(200).optional(),
   floorPlanTitle: z.string().trim().max(160).optional(),
   floorPlanBedroomCount: z.number().int().min(0).max(100).optional().nullable(),
@@ -54,19 +56,32 @@ function folderForUpload(category: string, propertyId: string) {
 }
 
 export async function POST(req: Request) {
+  const requestId = req.headers.get('x-request-id')?.slice(0, 128) || crypto.randomUUID()
+  let stage = 'authentication'
+  let context: Record<string, unknown> = {}
   try {
     const auth = await requireAgentDraftSession()
     if (!auth.ok) {
       return NextResponse.json({ success: false, message: auth.message }, { status: auth.status })
     }
 
+    stage = 'request_validation'
     const body = await req.json().catch(() => null)
     const parsed = BodySchema.safeParse(body)
     if (!parsed.success) {
       return NextResponse.json({ success: false, message: 'Invalid data' }, { status: 400 })
     }
 
-    const { propertyId, category, filename, contentType, sizeBytes } = parsed.data
+    const { propertyId, category, filename, contentType, sizeBytes, uploadId } = parsed.data
+    context = {
+      propertyId,
+      agentId: auth.agentId,
+      uploadId: uploadId || null,
+      fileName: filename.slice(0, 160),
+      fileSizeBytes: sizeBytes,
+      contentType: contentType.slice(0, 100),
+      category,
+    }
 
     const property = await (prisma as any).manualProperty.findFirst({ where: { id: propertyId, agentId: auth.agentId } })
     if (!property) {
@@ -112,12 +127,20 @@ export async function POST(req: Request) {
 
     const safeName = safeFilename(filename) || 'upload'
 
-    const signed = await createSignedPutUrl({
-      folder: folderForUpload(category, propertyId),
-      filename: safeName,
-      contentType,
-      expiresInSeconds: 600,
-    })
+    stage = 'signed_url_generation'
+    const folder = folderForUpload(category, propertyId)
+    const signed = uploadId
+      ? await createSignedPutUrlForKey({
+          key: `${folder}/${uploadId}-${safeName}`,
+          contentType,
+          expiresInSeconds: 600,
+        })
+      : await createSignedPutUrl({
+          folder,
+          filename: safeName,
+          contentType,
+          expiresInSeconds: 600,
+        })
 
     return NextResponse.json({
       success: true,
@@ -129,9 +152,24 @@ export async function POST(req: Request) {
       expiresIn: signed.expiresIn,
       category,
       contentType,
+      uploadId,
     })
   } catch (error) {
-    console.error('Manual property upload presign: failed', error)
-    return NextResponse.json({ success: false, message: 'Failed to prepare upload' }, { status: 500 })
+    console.error(JSON.stringify({
+      event: 'manual_property_media_presign_failed',
+      requestId,
+      ...context,
+      storageProvider: 'gcs',
+      stage,
+      errorCode: error instanceof StorageError ? error.code : 'UNKNOWN',
+      error: error instanceof Error ? error.message.replace(/https?:\/\/\S+/gi, '[redacted-url]').slice(0, 240) : 'Unknown error',
+    }))
+    return NextResponse.json({
+      success: false,
+      code: stage === 'signed_url_generation' ? 'STORAGE_PRESIGN_FAILED' : 'UPLOAD_PREPARATION_FAILED',
+      message: stage === 'signed_url_generation'
+        ? 'The upload service could not prepare this file. Please retry shortly.'
+        : 'Failed to prepare upload.',
+    }, { status: stage === 'signed_url_generation' ? 503 : 500 })
   }
 }
